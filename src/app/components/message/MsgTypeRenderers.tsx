@@ -12,6 +12,7 @@ import { Box, Chip, Icon, Icons, Text, toRem } from 'folds';
 import { HTMLReactParserOptions } from 'html-react-parser';
 import { Opts } from 'linkifyjs';
 import { hideEmbeddedGifUrl } from '../../plugins/gif';
+import { stripMarkdownCode } from '../../plugins/markdown';
 import { getImageFilename } from '../../utils/imageCaption';
 import { isJumboEmoji, URL_REG } from '../../utils/regex';
 import { trimReplyFromBody } from '../../utils/room';
@@ -138,7 +139,7 @@ export function MText({
     ? hideEmbeddedGifUrl(
         trimmedBody,
         customBody,
-        Array.from(new Set(trimmedBody.match(URL_REG) ?? [])).slice(0, 6)
+        Array.from(new Set(stripMarkdownCode(trimmedBody).match(URL_REG) ?? [])).slice(0, 6)
       )
     : { body: trimmedBody, customBody };
 
@@ -196,7 +197,7 @@ export function MEmote({
     ? hideEmbeddedGifUrl(
         trimmedBody,
         customBody,
-        Array.from(new Set(trimmedBody.match(URL_REG) ?? [])).slice(0, 6)
+        Array.from(new Set(stripMarkdownCode(trimmedBody).match(URL_REG) ?? [])).slice(0, 6)
       )
     : { body: trimmedBody, customBody };
 
@@ -251,7 +252,7 @@ export function MNotice({
     ? hideEmbeddedGifUrl(
         trimmedBody,
         customBody,
-        Array.from(new Set(trimmedBody.match(URL_REG) ?? [])).slice(0, 6)
+        Array.from(new Set(stripMarkdownCode(trimmedBody).match(URL_REG) ?? [])).slice(0, 6)
       )
     : { body: trimmedBody, customBody };
 

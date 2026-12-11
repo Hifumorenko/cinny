@@ -90,3 +90,97 @@ export const escapeMarkdownBlockSequences = (
   const [, g1] = match;
   return replaceMatch(text, match, `\\${g1}`, (t) => [processPart(t)]).join('');
 };
+
+// Opening fence: a line starting with a run of 3 or more backticks.
+const FENCE_OPEN_REG = /^(`{3,})(?!`)/;
+// Closing fence: a line of nothing but backticks (and trailing whitespace).
+const FENCE_CLOSE_REG = /^(`{3,})\s*$/;
+
+/**
+ * Strips inline code spans from a single line of plain-text.
+ *
+ * A span is opened by a run of backticks and closed by a run of exactly the
+ * same length on the same line; an unclosed run is literal text. The span,
+ * delimiters included, is replaced with a single space so surrounding text is
+ * not glued together.
+ */
+const stripInlineCodeSpans = (line: string): string => {
+  let stripped = '';
+  let index = 0;
+
+  while (index < line.length) {
+    if (line[index] !== '`') {
+      stripped += line[index];
+      index += 1;
+    } else {
+      // Length of the opening run of backticks.
+      let runEnd = index;
+      while (line[runEnd] === '`') runEnd += 1;
+      const runLength = runEnd - index;
+
+      // Find the closing run of exactly the same length, if any.
+      let closeEnd = -1;
+      let cursor = runEnd;
+      while (cursor < line.length && closeEnd === -1) {
+        if (line[cursor] !== '`') {
+          cursor += 1;
+        } else {
+          let closingRunEnd = cursor;
+          while (line[closingRunEnd] === '`') closingRunEnd += 1;
+          if (closingRunEnd - cursor === runLength) closeEnd = closingRunEnd;
+          else cursor = closingRunEnd;
+        }
+      }
+
+      if (closeEnd === -1) {
+        // No closing run — the backticks are literal text.
+        stripped += line.slice(index, runEnd);
+        index = runEnd;
+      } else {
+        stripped += ' ';
+        index = closeEnd;
+      }
+    }
+  }
+
+  return stripped;
+};
+
+/**
+ * Strips markdown code segments — fenced code blocks and inline code spans —
+ * from the given plain-text, leaving everything else untouched.
+ *
+ * Fenced blocks: a line opening with 3 or more backticks is a code fence,
+ * closed by a later line of at least that many backticks. An unclosed fence
+ * runs to the end of the text, same as markdown. Inline code spans are
+ * backtick runs closed by a run of the same length on the same line.
+ * Backslash escapes are not interpreted: every backtick run counts as a
+ * delimiter.
+ *
+ * @param {string} text - The markdown plain-text to strip code segments from.
+ * @returns {string} The text with every fenced code block and inline code span removed.
+ */
+export const stripMarkdownCode = (text: string): string => {
+  if (!text.includes('`')) return text;
+
+  const keptLines: string[] = [];
+  let openFence: string | null = null;
+  const lines = text.split('\n');
+
+  for (let i = 0; i < lines.length; i += 1) {
+    if (openFence !== null) {
+      const closingFence = lines[i].match(FENCE_CLOSE_REG);
+      if (closingFence && closingFence[1].length >= openFence.length) openFence = null;
+    } else {
+      const openingFence = lines[i].match(FENCE_OPEN_REG);
+      if (openingFence) {
+        const [, fence] = openingFence;
+        openFence = fence;
+      } else {
+        keptLines.push(lines[i]);
+      }
+    }
+  }
+
+  return keptLines.map(stripInlineCodeSpans).join('\n');
+};

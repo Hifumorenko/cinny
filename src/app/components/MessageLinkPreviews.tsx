@@ -12,6 +12,7 @@ import {
 } from './url-preview';
 import { GifAttachment } from './message/GifAttachment';
 import { testMatrixTo } from '../plugins/matrix-to';
+import { stripMarkdownCode } from '../plugins/markdown';
 import { parseTwitterStatusUrl, testTwitterStatusUrl } from '../plugins/fixupx';
 import { parsePixivArtworkUrl, testPixivArtworkUrl } from '../plugins/phixiv';
 import { parseYouTubeUrl, testYouTubeUrl } from '../plugins/youtube';
@@ -32,7 +33,9 @@ export function MessageLinkPreviews({
   ts: number;
 }) {
   const media = useMessageMedia();
-  const urls = [...new Set(body.match(URL_REG) ?? [])].slice(0, 6);
+  // Links inside markdown code — fenced blocks or inline code spans — are code,
+  // not links to expand, so they are kept out of the preview list.
+  const urls = [...new Set(stripMarkdownCode(body).match(URL_REG) ?? [])].slice(0, 6);
   const filteredUrls = urls.filter((url) => !testMatrixTo(url));
   if (filteredUrls.length === 0) return undefined;
 
