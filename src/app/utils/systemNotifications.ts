@@ -65,15 +65,36 @@ export type DesktopNotificationTarget =
   | { kind: 'invites' }
   | { kind: 'room'; roomId: string; eventId: string };
 
-/** Explicit diagnostic toasts remain available from notification settings. */
-export const canShowSystemNotification = (target: DesktopNotificationTarget): boolean =>
-  target.kind === 'test' || document.visibilityState === 'hidden' || !document.hasFocus();
-
 export const isDesktopApp = (): boolean =>
   isTauri() ||
   (window.location.protocol === 'http:' &&
     window.location.hostname === 'localhost' &&
     window.location.port === '44548');
+
+/**
+ * Desktop window focus for alert decisions.
+ *
+ * WebView2 keeps DOM focus after the host window loses activation, so
+ * `document.hasFocus()` can stay true while the user is in another app.
+ * The desktop shell answers with a live native foreground-window check.
+ */
+export const getDesktopWindowFocused = async (): Promise<boolean> => {
+  if (isDesktopApp()) {
+    try {
+      return await invoke<boolean>('is_desktop_window_focused');
+    } catch {
+      // Fall back to the DOM if the shell cannot answer (older builds).
+    }
+  }
+  return document.visibilityState === 'visible' && document.hasFocus();
+};
+
+/** Explicit diagnostic toasts remain available from notification settings. */
+export const canShowSystemNotification = (target: DesktopNotificationTarget): boolean =>
+  target.kind === 'test' ||
+  isDesktopApp() ||
+  document.visibilityState === 'hidden' ||
+  !document.hasFocus();
 
 export const getSystemNotificationPermission = async (): Promise<PermissionState> => {
   if (isDesktopApp()) {

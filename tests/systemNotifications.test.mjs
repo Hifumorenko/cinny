@@ -6,6 +6,8 @@ import {
   requestSystemNotificationPermission,
   showSystemNotification,
   loadNotificationAvatar,
+  getDesktopWindowFocused,
+  canShowSystemNotification,
 } from '../src/app/utils/systemNotifications.ts';
 
 function desktop(invoke) {
@@ -242,49 +244,35 @@ test('a diagnostic toast uses native delivery without a room or invitation targe
   ]);
 });
 
-test('focused Cinny suppresses room and invitation toasts before fetching avatars', async () => {
-  desktop(() => assert.fail('focused windows must not send automatic toasts'));
-  globalThis.document = { visibilityState: 'visible', hasFocus: () => true };
-  globalThis.fetch = () => assert.fail('suppressed toasts must not fetch avatars');
-  for (const target of [
-    { kind: 'room', roomId: '!room:example.test', eventId: '$message' },
-    { kind: 'invites' },
-  ]) {
-    assert.equal(
-      await showSystemNotification(
-        'Room',
-        { icon: 'https://example.test/avatar' },
-        () => {},
-        target
-      ),
-      undefined
-    );
-  }
+test('desktop focus is queried from the shell', async () => {
+  const calls = [];
+  desktop(async (...args) => {
+    calls.push(args);
+    return true;
+  });
+  assert.equal(await getDesktopWindowFocused(), true);
+  assert.deepEqual(calls[0], ['is_desktop_window_focused', {}, undefined]);
+
+  desktop(async () => false);
+  assert.equal(await getDesktopWindowFocused(), false);
 });
 
-test('focusing Cinny while an avatar loads cancels the pending toast', async () => {
-  let suppressed = 0;
-  desktop(() => assert.fail('a newly focused window must not receive the toast'));
+test('browser focus falls back to the document', async () => {
+  desktop(async () => assert.fail('browsers must not call desktop IPC'));
+  window.isTauri = false;
+  globalThis.isTauri = false;
+  window.location = { protocol: 'https:', hostname: 'example.test', port: '' };
   globalThis.document = { visibilityState: 'visible', hasFocus: () => false };
-  globalThis.fetch = async () => {
-    document.hasFocus = () => true;
-    return new Response(null, { status: 404 });
-  };
-  await showSystemNotification(
-    'Room',
-    { icon: 'https://example.test/avatar' },
-    () => {},
-    {
-      kind: 'room',
-      roomId: '!room:example.test',
-      eventId: '$message',
-    },
-    undefined,
-    () => {
-      suppressed += 1;
-    }
-  );
-  assert.equal(suppressed, 1);
+  assert.equal(await getDesktopWindowFocused(), false);
+  globalThis.document = { visibilityState: 'visible', hasFocus: () => true };
+  assert.equal(await getDesktopWindowFocused(), true);
+});
+
+test('desktop focus suppression is delegated to the shell', async () => {
+  desktop(async () => true);
+  globalThis.document = { visibilityState: 'visible', hasFocus: () => true };
+  assert.equal(canShowSystemNotification({ kind: 'invites' }), true);
+  assert.equal(canShowSystemNotification({ kind: 'test' }), true);
 });
 
 test('native focus suppression is reported to the caller without treating delivery as a failure', async () => {

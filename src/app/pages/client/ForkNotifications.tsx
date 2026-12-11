@@ -17,8 +17,8 @@ import { NotificationCooldown, receiptCoversNotification } from '../../utils/not
 import { shouldNotifyMessage } from '../../utils/messageNotifications';
 import { countNewInvitations } from '../../utils/invitationNotifications';
 import {
-  canShowSystemNotification,
   DesktopNotificationTarget,
+  getDesktopWindowFocused,
   isDesktopApp,
   showSystemNotification,
 } from '../../utils/systemNotifications';
@@ -26,7 +26,6 @@ import { getInboxInvitesPath } from '../pathUtils';
 import { getJoinRoomMemberId, getJoinRoomStateId } from '../../../client/storage/collections';
 import { EventDecryptionSuccess } from '../../../client/decryption';
 import { mxcToHttp } from '../../../client/mxcToHttp';
-import { rContent } from '../../../client/reader';
 import NotificationSound from '../../../../public/sound/notification.ogg';
 import InviteSound from '../../../../public/sound/invite.ogg';
 
@@ -77,16 +76,13 @@ export function ForkNotifications() {
     const readReceipts = new Map(
       ct.userReadReceipt.read.map((receipt) => [receipt.id, receipt.eventId])
     );
-    const roomVisible = (roomId: string) =>
-      document.visibilityState === 'visible' &&
-      document.hasFocus() &&
-      (latest.current.selectedRoom === roomId || latest.current.inbox);
+    const roomVisible = (roomId: string, focused: boolean) =>
+      focused && (latest.current.selectedRoom === roomId || latest.current.inbox);
 
     const notify = async (roomId: string, wireEvent: MessageEventWithoutRoomId) => {
       if (
         !active ||
         seen.has(wireEvent.event_id) ||
-        roomVisible(roomId) ||
         !ct.rooms.join.read.includes(roomId) ||
         ct.spaceRooms.read.has(roomId)
       )
@@ -173,11 +169,11 @@ export function ForkNotifications() {
         const oldest = seen.values().next().value;
         if (oldest !== undefined) seen.delete(oldest);
       }
-      if (!active || roomVisible(roomId)) return;
+      const focused = await getDesktopWindowFocused();
+      if (!active || roomVisible(roomId, focused)) return;
       const target: DesktopNotificationTarget = { kind: 'room', roomId, eventId: event.event_id };
       const settings = latest.current;
-      const popup =
-        settings.desktop && settings.permission === 'granted' && canShowSystemNotification(target);
+      const popup = settings.desktop && settings.permission === 'granted' && !focused;
       latestByRoom.set(roomId, {
         eventId: event.event_id,
         position: positions.get(event.event_id) ?? nextPosition,
@@ -194,14 +190,10 @@ export function ForkNotifications() {
               method: 'crop',
             })
           : undefined;
-        const name = sender?.displayname ?? event.sender;
-        const body =
-          rContent.body(rContent.newContent(event.content) ?? event.content) ??
-          (event.type === 'm.sticker' ? 'Sticker' : 'New message');
         const notification = await showSystemNotification(
           ct.roomToName.read.get(roomId) ?? 'New message',
           {
-            body: `${name}: ${body}`,
+            body: 'New message',
             icon: avatar,
             tag: `cinny-${ct.session.userId}-${roomId}`,
             silent: true,
@@ -213,7 +205,7 @@ export function ForkNotifications() {
             latest.current.desktop &&
             latest.current.permission === 'granted' &&
             cooldown.tokenFor(roomId) === token &&
-            !roomVisible(roomId) &&
+            !roomVisible(roomId, focused) &&
             !alreadyRead() &&
             ct.rooms.join.read.includes(roomId),
           () => {
