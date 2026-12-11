@@ -20,6 +20,7 @@ import { ReactEditor } from 'slate-react';
 import { Editor } from 'slate';
 import { Box, Scroll, config, toRem } from 'folds';
 import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
+import { getCollapsedEventRuns } from '../../utils/collapsedEvents';
 import { useVirtualPaginator } from '../../hooks/useVirtualPaginator';
 import {
   DefaultPlaceholder,
@@ -163,6 +164,20 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
   const imagePackRooms = useImagePackRooms(roomId);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    timeline.range.setKeepStart((index) => {
+      const root = scrollRef.current;
+      const item = root?.querySelector(`[data-message-item="${index}"]`);
+      return (
+        !!root &&
+        (root.hasAttribute('data-media-gallery-navigating') ||
+          (!!item && item.getBoundingClientRect().bottom > root.getBoundingClientRect().top))
+      );
+    });
+    return () => {
+      timeline.range.setKeepStart();
+    };
+  }, [timeline]);
   const timelineContainerRef = useRef<HTMLDivElement>(null);
 
   const { linkifyOpts, htmlReactParserOptions, htmlReactParserInlineOptions } =
@@ -295,6 +310,14 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
   );
 
   let threadSeries: MessageEventWithoutRoomId[] = [];
+  const visibleItems = getItems();
+  const groupedEvents = getCollapsedEventRuns(
+    events,
+    visibleItems,
+    redacted,
+    ignoredUsersSet,
+    markerTs
+  );
   const renderMatrixEvent = (event: MessageEventWithoutRoomId, item: number, collapse: boolean) => {
     const reactionEvents = reactions.get(event.event_id)?.filter((r) => !redacted.has(r.event_id));
     const reactionSenderTarget =
@@ -410,7 +433,7 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
       >
         {replyJSX}
         {redacted.has(event.event_id) ? (
-          <RedactedContent />
+          <RedactedContent count={groupedEvents.counts.get(item)} />
         ) : (
           <MessageContent
             event={event}
@@ -431,6 +454,8 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
               ) : (
                 <RenderMessageContent
                   displayName={membersAPI.getName(event.sender)}
+                  roomId={roomId}
+                  senderId={event.sender}
                   eventType={contentEvent.type}
                   ts={event.origin_server_ts}
                   edited={!!editedEvent}
@@ -444,6 +469,9 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
               )
             }
           </MessageContent>
+        )}
+        {!redacted.has(event.event_id) && groupedEvents.counts.has(item) && (
+          <span> (x{groupedEvents.counts.get(item)})</span>
         )}
         {reactionJSX}
         {threadTimeline && (
@@ -478,6 +506,7 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
       return null;
     }
 
+    if (groupedEvents.suppressed.has(item)) return null;
     const newDivider = getNewDivider(event) && event.sender !== ct.session.userId;
     const dayDivider = getDayDivider(event);
 
@@ -519,7 +548,7 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
           onMarkAsRead={markAsRead}
         />
       )}
-      <Scroll ref={scrollRef} visibility="Hover">
+      <Scroll data-room-timeline-scroll ref={scrollRef} visibility="Hover">
         <Box
           ref={timelineContainerRef}
           direction="Column"

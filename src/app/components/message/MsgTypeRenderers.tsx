@@ -11,6 +11,8 @@ import React, { CSSProperties } from 'react';
 import { Box, Chip, Icon, Icons, Text, toRem } from 'folds';
 import { HTMLReactParserOptions } from 'html-react-parser';
 import { Opts } from 'linkifyjs';
+import { hideEmbeddedGifUrl } from '../../plugins/gif';
+import { getImageFilename } from '../../utils/imageCaption';
 import { isJumboEmoji, URL_REG } from '../../utils/regex';
 import { trimReplyFromBody } from '../../utils/room';
 import { MessageTextBody } from './layout';
@@ -28,8 +30,7 @@ import { Attachment, AttachmentBox, AttachmentContent, AttachmentHeader } from '
 import { FileHeader, FileDownloadButton } from './FileHeader';
 import { RenderBody } from './RenderBody';
 import { rContent, rEncryptedFile, rInfo } from '../../../client/reader';
-import { UrlPreviewCard, UrlPreviewHolder } from '../url-preview';
-import { testMatrixTo } from '../../plugins/matrix-to';
+import { MessageLinkPreviews } from '../MessageLinkPreviews';
 import { Code } from '../../styles/CustomHtml.css';
 
 type TextProps = {
@@ -39,9 +40,10 @@ type TextProps = {
 
 type RedactedContentProps = TextProps & {
   reason?: string;
+  count?: number;
 };
 
-export function RedactedContent({ size, reason, truncate }: RedactedContentProps) {
+export function RedactedContent({ size, reason, truncate, count }: RedactedContentProps) {
   return (
     <FallbackContent variant="Warning" iconSrc={Icons.Delete}>
       <Text size={size} truncate={truncate}>
@@ -50,6 +52,7 @@ export function RedactedContent({ size, reason, truncate }: RedactedContentProps
         ) : (
           <i>This message has been deleted</i>
         )}
+        {count && count > 1 ? ` (x${count})` : null}
       </Text>
     </FallbackContent>
   );
@@ -108,29 +111,6 @@ export function EmptyContent({ size, truncate }: TextProps) {
   );
 }
 
-type UrlPreviewProps = {
-  body: string;
-  ts: number;
-};
-function UrlPreview({ body, ts }: UrlPreviewProps) {
-  const urlsMatch = body.match(URL_REG);
-  const urls = urlsMatch ? [...new Set(urlsMatch)] : undefined;
-
-  if (!urls) return null;
-
-  // remove matrix.to urls and limit url preview to first 6
-  const filteredUrls = urls.filter((url) => !testMatrixTo(url)).slice(0, 6);
-  if (filteredUrls.length === 0) return null;
-
-  return (
-    <UrlPreviewHolder>
-      {filteredUrls.map((url) => (
-        <UrlPreviewCard key={url} url={url} ts={ts} />
-      ))}
-    </UrlPreviewHolder>
-  );
-}
-
 type MTextProps = {
   edited?: boolean;
   content: object;
@@ -154,26 +134,35 @@ export function MText({
   const body = rContent.body(content);
   const customBody = rContent.formattedBody(content);
   const trimmedBody = trimReplyFromBody(body ?? '');
+  const visible = urlPreview
+    ? hideEmbeddedGifUrl(
+        trimmedBody,
+        customBody,
+        Array.from(new Set(trimmedBody.match(URL_REG) ?? [])).slice(0, 6)
+      )
+    : { body: trimmedBody, customBody };
 
   if (typeof body !== 'string') return <BrokenContent />;
 
   return (
     <>
-      <MessageTextBody
-        preWrap={typeof customBody !== 'string'}
-        jumboEmoji={isJumboEmoji(trimmedBody)}
-        style={style}
-      >
-        <RenderBody
-          body={trimmedBody}
-          customBody={customBody}
-          highlightRegex={highlightRegex}
-          htmlReactParserOptions={htmlReactParserOptions}
-          linkifyOpts={linkifyOpts}
-        />
-        {edited && <MessageEditedContent />}
-      </MessageTextBody>
-      {urlPreview && <UrlPreview body={trimmedBody} ts={ts} />}
+      {visible.body && (
+        <MessageTextBody
+          preWrap={typeof customBody !== 'string'}
+          jumboEmoji={isJumboEmoji(trimmedBody)}
+          style={style}
+        >
+          <RenderBody
+            body={visible.body}
+            customBody={visible.customBody}
+            highlightRegex={highlightRegex}
+            htmlReactParserOptions={htmlReactParserOptions}
+            linkifyOpts={linkifyOpts}
+          />
+          {edited && <MessageEditedContent />}
+        </MessageTextBody>
+      )}
+      {urlPreview && <MessageLinkPreviews body={trimmedBody} formattedBody={customBody} ts={ts} />}
     </>
   );
 }
@@ -203,25 +192,34 @@ export function MEmote({
 
   if (typeof body !== 'string') return <BrokenContent />;
   const trimmedBody = trimReplyFromBody(body);
+  const visible = urlPreview
+    ? hideEmbeddedGifUrl(
+        trimmedBody,
+        customBody,
+        Array.from(new Set(trimmedBody.match(URL_REG) ?? [])).slice(0, 6)
+      )
+    : { body: trimmedBody, customBody };
 
   return (
     <>
-      <MessageTextBody
-        emote
-        preWrap={typeof customBody !== 'string'}
-        jumboEmoji={isJumboEmoji(trimmedBody)}
-      >
-        <b>{`${displayName} `}</b>
-        <RenderBody
-          body={trimmedBody}
-          customBody={customBody}
-          highlightRegex={highlightRegex}
-          htmlReactParserOptions={htmlReactParserOptions}
-          linkifyOpts={linkifyOpts}
-        />
-        {edited && <MessageEditedContent />}
-      </MessageTextBody>
-      {urlPreview && <UrlPreview body={trimmedBody} ts={ts} />}
+      {visible.body && (
+        <MessageTextBody
+          emote
+          preWrap={typeof customBody !== 'string'}
+          jumboEmoji={isJumboEmoji(trimmedBody)}
+        >
+          <b>{`${displayName} `}</b>
+          <RenderBody
+            body={visible.body}
+            customBody={visible.customBody}
+            highlightRegex={highlightRegex}
+            htmlReactParserOptions={htmlReactParserOptions}
+            linkifyOpts={linkifyOpts}
+          />
+          {edited && <MessageEditedContent />}
+        </MessageTextBody>
+      )}
+      {urlPreview && <MessageLinkPreviews body={trimmedBody} formattedBody={customBody} ts={ts} />}
     </>
   );
 }
@@ -249,24 +247,33 @@ export function MNotice({
 
   if (typeof body !== 'string') return <BrokenContent />;
   const trimmedBody = trimReplyFromBody(body);
+  const visible = urlPreview
+    ? hideEmbeddedGifUrl(
+        trimmedBody,
+        customBody,
+        Array.from(new Set(trimmedBody.match(URL_REG) ?? [])).slice(0, 6)
+      )
+    : { body: trimmedBody, customBody };
 
   return (
     <>
-      <MessageTextBody
-        notice
-        preWrap={typeof customBody !== 'string'}
-        jumboEmoji={isJumboEmoji(trimmedBody)}
-      >
-        <RenderBody
-          body={trimmedBody}
-          customBody={customBody}
-          highlightRegex={highlightRegex}
-          htmlReactParserOptions={htmlReactParserOptions}
-          linkifyOpts={linkifyOpts}
-        />
-        {edited && <MessageEditedContent />}
-      </MessageTextBody>
-      {urlPreview && <UrlPreview body={trimmedBody} ts={ts} />}
+      {visible.body && (
+        <MessageTextBody
+          notice
+          preWrap={typeof customBody !== 'string'}
+          jumboEmoji={isJumboEmoji(trimmedBody)}
+        >
+          <RenderBody
+            body={visible.body}
+            customBody={visible.customBody}
+            highlightRegex={highlightRegex}
+            htmlReactParserOptions={htmlReactParserOptions}
+            linkifyOpts={linkifyOpts}
+          />
+          {edited && <MessageEditedContent />}
+        </MessageTextBody>
+      )}
+      {urlPreview && <MessageLinkPreviews body={trimmedBody} formattedBody={customBody} ts={ts} />}
     </>
   );
 }
@@ -295,6 +302,7 @@ export function MImage({ content, mediaAutoLoad, outlined }: MImageProps) {
       >
         <ImageContent
           body={rContent.body(content) ?? 'Image'}
+          filename={getImageFilename(content)}
           info={info}
           mimeType={rInfo.mimetype(info)}
           url={mxcUrl}

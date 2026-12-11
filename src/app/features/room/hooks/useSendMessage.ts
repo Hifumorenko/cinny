@@ -7,8 +7,20 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
+import { useSetAtom, useStore } from 'jotai';
 import { useCallback } from 'react';
 import { Editor } from 'slate';
+import { queuePreparedBatch } from '../../../utils/queuePreparedBatch';
+import { uploadFilename } from '../../../utils/uploadFilename';
+import { withComposerRelations } from '../../../utils/composerRelations';
+import { clearDetachedDraft } from '../../../utils/detachedDraft';
+import {
+  composerToUploadItemsAtom,
+  composerToDraftAtom,
+  getComposerId,
+  UploadItem,
+} from '../../../state/room/roomInputDrafts';
+import { stripTwitterUrlQueries } from '../../../plugins/fixupx';
 import {
   customHtmlEqualsPlainText,
   getBeginCommand,
@@ -30,9 +42,7 @@ import { useMediaAuthentication } from '../../../hooks/useMediaAuthentication';
 import { mxcToHttp } from '../../../../client/mxcToHttp';
 import { getImageInfo } from '../../../utils/matrix';
 import { getImageUrlBlob, loadImageElement } from '../../../utils/dom';
-import { UploadItem } from '../../../state/room/roomInputDrafts';
 import { Upload, UploadSuccess } from '../../../state/upload';
-import { fulfilledPromiseSettledResult } from '../../../utils/common';
 import {
   getAudioMsgContent,
   getFileMsgContent,
@@ -55,7 +65,7 @@ const useSendLocalMessage = () => {
   const prepareEncryptionSession = useEnsureRoomEncryptionSession();
   const timeline = useTimelineView();
 
-  const sendLocalMessage = useCallback(
+  const prepare = useCallback(
     async (localMessage: LocalMessage) => {
       let wireMessage = localMessage.clone();
 
@@ -73,12 +83,19 @@ const useSendLocalMessage = () => {
 
       const txnId = ct.getTxnId();
 
-      await timeline.sendMessage(localMessage, wireMessage, txnId);
+      return () => timeline.sendMessage(localMessage, wireMessage, txnId);
     },
     [ct, roomId, prepareEncryptionSession, timeline]
   );
 
-  return sendLocalMessage;
+  const send = useCallback(
+    async (message: LocalMessage) => {
+      const queue = await prepare(message);
+      await queue();
+    },
+    [prepare]
+  );
+  return { send, prepare };
 };
 
 export type ReplyToData = {
@@ -87,7 +104,7 @@ export type ReplyToData = {
   ping: boolean;
 };
 
-export type SendMessageCallback = (replyTo?: ReplyToData) => void;
+export type SendMessageCallback = (replyTo?: ReplyToData) => Promise<void>;
 
 export const useSendMessage = (
   editor: Editor,
@@ -96,9 +113,10 @@ export const useSendMessage = (
 ): SendMessageCallback => {
   const ct = useClient();
   const roomId = useRoom();
+  const setDraft = useSetAtom(composerToDraftAtom(getComposerId(roomId, threadId)));
   const [isMarkdown] = useSetting('isMarkdown');
 
-  const sendLocalMessage = useSendLocalMessage();
+  const { send: sendLocalMessage } = useSendLocalMessage();
 
   const sendMessage: SendMessageCallback = useCallback(
     async (replyTo) => {
@@ -144,8 +162,9 @@ export const useSendMessage = (
         return;
       }
 
-      const body = plainText;
-      const formattedBody = customHtml;
+      const body = stripTwitterUrlQueries(plainText);
+      const formattedBody = stripTwitterUrlQueries(customHtml);
+      const draftSnapshot = editor.children;
       const mentionData = getMentions(ct, editor);
 
       const content: MessageContent = {
@@ -189,12 +208,15 @@ export const useSendMessage = (
       }
 
       const localMessage = new LocalMessage(roomId, MessageEvent.RoomMessage, content);
-      sendLocalMessage(localMessage);
+      await sendLocalMessage(localMessage);
+      clearDetachedDraft(editor, draftSnapshot, setDraft);
 
-      resetEditor(editor);
-      resetEditorHistory(editor);
+      if (editor.children === draftSnapshot) {
+        resetEditor(editor);
+        resetEditorHistory(editor);
+      }
     },
-    [ct, roomId, editor, isMarkdown, commands, threadId, sendLocalMessage]
+    [ct, roomId, editor, isMarkdown, commands, threadId, sendLocalMessage, setDraft]
   );
 
   return sendMessage;
@@ -205,9 +227,14 @@ export const useSendStickerMessage = (threadId?: string) => {
   const roomId = useRoom();
   const useAuthentication = useMediaAuthentication();
 
-  const sendLocalMessage = useSendLocalMessage();
+  const { send: sendLocalMessage } = useSendLocalMessage();
 
-  const sendSticker = async (mxc: string, shortcode: string, label: string) => {
+  const sendSticker = async (
+    mxc: string,
+    shortcode: string,
+    label: string,
+    replyTo?: ReplyToData
+  ) => {
     const stickerUrl = mxcToHttp(ct.session.baseUrl, mxc, useAuthentication).url();
     if (!stickerUrl) return;
 
@@ -220,17 +247,12 @@ export const useSendStickerMessage = (threadId?: string) => {
       url: mxc,
       info,
     };
-    if (threadId) {
-      content['m.relates_to'] = {
-        event_id: threadId,
-        rel_type: RelationType.Thread,
-        'm.in_reply_to': { event_id: threadId },
-        is_falling_back: true,
-      };
-    }
-
-    const localMessage = new LocalMessage(roomId, MessageEvent.Sticker, content);
-    sendLocalMessage(localMessage);
+    const localMessage = new LocalMessage(
+      roomId,
+      MessageEvent.Sticker,
+      withComposerRelations(content, ct.session.userId, replyTo, threadId)
+    );
+    await sendLocalMessage(localMessage);
   };
 
   return sendSticker;
@@ -241,44 +263,90 @@ export const useSendUploadMessage = (
   threadId?: string
 ) => {
   const ct = useClient();
+  const [randomizeFilename] = useSetting('randomizeFilename');
+  const store = useStore();
   const roomId = useRoom();
 
-  const sendLocalMessage = useSendLocalMessage();
+  const { prepare } = useSendLocalMessage();
 
-  const sendUpload = async (uploadItems: UploadItem[], uploads: UploadSuccess[]) => {
-    const contentsPromises = uploads.map(async (upload) => {
-      const fileItem = uploadItems.find((f) => f.file === upload.file);
-      if (!fileItem) throw new Error('Broken upload');
+  const sendUpload = useCallback(
+    async (
+      uploadItems: UploadItem[],
+      uploads: UploadSuccess[],
+      replyTo?: ReplyToData,
+      caption?: MessageContent,
+      onCaptionQueued?: () => void
+    ) => {
+      const contentsPromises = uploads.map(async (upload) => {
+        const fileItem = uploadItems.find((f) => f.file === upload.file);
+        if (!fileItem) throw new Error('Broken upload');
 
-      if (fileItem.file.type.startsWith('image')) {
-        return getImageMsgContent(ct, fileItem, upload.mxc);
-      }
-      if (fileItem.file.type.startsWith('video')) {
-        return getVideoMsgContent(ct, fileItem, upload.mxc);
-      }
-      if (fileItem.file.type.startsWith('audio')) {
-        return getAudioMsgContent(fileItem, upload.mxc);
-      }
-      return getFileMsgContent(fileItem, upload.mxc);
-    });
-    dropUploads(uploads);
-    const contents = fulfilledPromiseSettledResult(await Promise.allSettled(contentsPromises));
+        const name = uploadFilename(fileItem.originalFile, fileItem.file, randomizeFilename);
+        if (fileItem.file.type.startsWith('image')) {
+          return getImageMsgContent(ct, fileItem, upload.mxc, name);
+        }
+        if (fileItem.file.type.startsWith('video')) {
+          return getVideoMsgContent(ct, fileItem, upload.mxc, name);
+        }
+        if (fileItem.file.type.startsWith('audio')) {
+          return getAudioMsgContent(fileItem, upload.mxc, name);
+        }
+        return getFileMsgContent(fileItem, upload.mxc, name);
+      });
+      const contents = await Promise.all(contentsPromises);
 
-    contents.forEach((c) => {
-      const content = { ...c };
-      if (threadId) {
-        content['m.relates_to'] = {
-          event_id: threadId,
-          rel_type: RelationType.Thread,
-          'm.in_reply_to': { event_id: threadId },
-          is_falling_back: true,
-        };
-      }
-
-      const localMessage = new LocalMessage(roomId, MessageEvent.RoomMessage, content);
-      sendLocalMessage(localMessage);
-    });
-  };
+      const validate = () => {
+        const currentItems = store.get(composerToUploadItemsAtom(getComposerId(roomId, threadId)));
+        if (
+          uploads.some(
+            (upload) =>
+              currentItems.find((item) => item.file === upload.file) !==
+              uploadItems.find((item) => item.file === upload.file)
+          )
+        )
+          throw new Error('Attachments changed while preparing. Please send again.');
+      };
+      validate();
+      const imageIndex = contents.findIndex((content) => content.msgtype === MsgType.Image);
+      if (caption && imageIndex >= 0)
+        Object.assign(contents[imageIndex], caption, { msgtype: MsgType.Image });
+      const messages = contents.map(
+        (content) =>
+          new LocalMessage(
+            roomId,
+            MessageEvent.RoomMessage,
+            withComposerRelations(content, ct.session.userId, replyTo, threadId)
+          )
+      );
+      await queuePreparedBatch(
+        messages,
+        prepare,
+        (queue) => queue(),
+        (_message, index) => {
+          dropUploads([uploads[index]]);
+          if (caption && index === imageIndex) onCaptionQueued?.();
+        },
+        validate
+      );
+    },
+    [ct, roomId, threadId, store, prepare, dropUploads, randomizeFilename]
+  );
 
   return sendUpload;
+};
+
+export const useSendGifMessage = (threadId?: string) => {
+  const ct = useClient();
+  const roomId = useRoom();
+  const { send } = useSendLocalMessage();
+  return async (url: string, replyTo?: ReplyToData) => {
+    const content: MessageContent = { msgtype: MsgType.Text, body: url };
+    await send(
+      new LocalMessage(
+        roomId,
+        MessageEvent.RoomMessage,
+        withComposerRelations(content, ct.session.userId, replyTo, threadId)
+      )
+    );
+  };
 };

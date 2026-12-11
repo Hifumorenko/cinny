@@ -7,7 +7,7 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
-import { useAtom } from 'jotai';
+import { useAtom, useStore } from 'jotai';
 import { useCallback } from 'react';
 import {
   composerToUploadItemsAtom,
@@ -22,9 +22,9 @@ import { Upload, UploadStatus } from '../../../state/upload';
 
 export const useUploadItems = (threadId?: string) => {
   const roomId = useRoom();
-  const [uploadItems, setUploadItems] = useAtom(
-    composerToUploadItemsAtom(getComposerId(roomId, threadId))
-  );
+  const store = useStore();
+  const itemsAtom = composerToUploadItemsAtom(getComposerId(roomId, threadId));
+  const [uploadItems, setUploadItems] = useAtom(itemsAtom);
 
   const updateUploadMetadata = useCallback(
     (item: UploadItem, metadata: UploadMetadata) => {
@@ -42,11 +42,11 @@ export const useUploadItems = (threadId?: string) => {
       const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
       setUploadItems({
         type: 'DELETE',
-        item: uploadItems.filter((i) => files.find((f) => f === i.file)),
+        item: store.get(itemsAtom).filter((i) => files.includes(i.file)),
       });
       files.forEach((f) => roomUploadContentToUploadAtom.remove(f));
     },
-    [uploadItems, setUploadItems]
+    [store, itemsAtom, setUploadItems]
   );
 
   const addUploadItems = useCallback(
@@ -59,14 +59,17 @@ export const useUploadItems = (threadId?: string) => {
     [setUploadItems]
   );
 
-  const dropUploads = (uploads: Upload[]) => {
-    uploads.forEach((upload) => {
-      if (upload.status === UploadStatus.Loading) {
-        upload.abortController.abort();
-      }
-    });
-    removeUploadItem(uploads.map((upload) => upload.file));
-  };
+  const dropUploads = useCallback(
+    (uploads: Upload[]) => {
+      uploads.forEach((upload) => {
+        if (upload.status === UploadStatus.Loading) {
+          upload.abortController.abort();
+        }
+      });
+      removeUploadItem(uploads.map((upload) => upload.file));
+    },
+    [removeUploadItem]
+  );
 
   return {
     uploadItems,

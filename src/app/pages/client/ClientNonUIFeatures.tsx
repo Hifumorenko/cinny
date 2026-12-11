@@ -7,21 +7,17 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useAtomValue } from 'jotai';
-import { useNavigate } from 'react-router-dom';
+import { ForkNotifications } from './ForkNotifications';
+import { DesktopPresence } from './DesktopPresence';
 import { useSetting } from '../../state/hooks/settings';
 import { roomToNotificationsAtom } from '../../state/room/roomToNotifications';
-import { notificationPermission, setFavicon, tryNotify } from '../../utils/dom';
+import { setFavicon } from '../../utils/dom';
 import LogoSVG from '../../../../public/res/svg/cinny.svg';
 import LogoUnreadSVG from '../../../../public/res/svg/cinny-unread.svg';
 import LogoHighlightSVG from '../../../../public/res/svg/cinny-highlight.svg';
 import { getRoomsTotalNotifications } from '../../state/hooks/roomNotifications';
-import { useClient } from '../../hooks/useClient';
-import { getInboxInvitesPath, getInboxNotificationsPath } from '../pathUtils';
-import InviteSound from '../../../../public/sound/invite.ogg';
-import NotificationSound from '../../../../public/sound/notification.ogg';
-import { useSound } from '../../hooks/useSound';
 
 function SystemEmojiFeature() {
   const [twitterEmoji] = useSetting('twitterEmoji');
@@ -66,127 +62,14 @@ function FaviconUpdater() {
   return null;
 }
 
-function InviteNotifications() {
-  const ct = useClient();
-  const navigate = useNavigate();
-
-  const { play } = useSound(InviteSound);
-
-  const prevInviteCount = useRef(ct.rooms.invite.read.length);
-
-  const [showNotifications] = useSetting('showNotifications');
-  const [notificationSound] = useSetting('isNotificationSounds');
-
-  const notify = useCallback(
-    (count: number) => {
-      const noti = new window.Notification('Invitation', {
-        icon: LogoSVG,
-        badge: LogoSVG,
-        body: `You have ${count} new invitation request.`,
-        silent: true,
-      });
-
-      noti.onclick = () => {
-        if (!window.closed) navigate(getInboxInvitesPath());
-        noti.close();
-      };
-    },
-    [navigate]
-  );
-
-  useEffect(() => {
-    const handleInvite = (invites: string[]) => {
-      const prevCount = prevInviteCount.current;
-
-      if (invites.length > prevCount) {
-        if (showNotifications && notificationPermission('granted')) {
-          tryNotify(() => notify(invites.length - prevCount));
-        }
-
-        if (notificationSound) {
-          play();
-        }
-      }
-
-      prevInviteCount.current = invites.length;
-    };
-    const unsub = ct.rooms.invite.subscribe(handleInvite);
-
-    return unsub;
-  }, [ct, showNotifications, notificationSound, notify, play]);
-
-  return null;
-}
-
-function MessageNotifications() {
-  const ct = useClient();
-  const navigate = useNavigate();
-  const notifRef = useRef<Notification>();
-
-  const { play } = useSound(NotificationSound);
-
-  const roomToNotifications = useAtomValue(roomToNotificationsAtom);
-
-  const notifications = useMemo(
-    () => getRoomsTotalNotifications(roomToNotifications),
-    [roomToNotifications]
-  );
-
-  const prevNotificationCount = useRef(notifications.count);
-
-  const [showNotifications] = useSetting('showNotifications');
-  const [notificationSound] = useSetting('isNotificationSounds');
-
-  const notify = useCallback(
-    (total: number) => {
-      const noti = new window.Notification(total === 1 ? 'New message' : `${total} new messages`, {
-        icon: LogoSVG,
-        badge: LogoSVG,
-        body: 'You have unread notifications in Cinny.',
-        silent: true,
-        tag: 'cinny-messages',
-      });
-
-      noti.onclick = () => {
-        if (!window.closed) navigate(getInboxNotificationsPath());
-        noti.close();
-        notifRef.current = undefined;
-      };
-
-      notifRef.current?.close();
-      notifRef.current = noti;
-    },
-    [navigate]
-  );
-
-  useEffect(() => {
-    const previousCount = prevNotificationCount.current;
-    if (document.hasFocus()) return;
-
-    if (notifications.count > previousCount) {
-      if (notificationSound) {
-        play();
-      }
-
-      if (showNotifications && notificationPermission('granted')) {
-        tryNotify(() => notify(notifications.count));
-      }
-    }
-
-    prevNotificationCount.current = notifications.count;
-  }, [notifications, notificationSound, showNotifications, ct, notify, play]);
-
-  return null;
-}
-
 export function ClientNonUIFeatures() {
   return (
     <>
       <SystemEmojiFeature />
       <PageZoomFeature />
       <FaviconUpdater />
-      <InviteNotifications />
-      <MessageNotifications />
+      <ForkNotifications />
+      <DesktopPresence />
     </>
   );
 }

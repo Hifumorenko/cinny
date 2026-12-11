@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 /*
 Cinny Project
 Copyright 2021-present Ajay Bura
@@ -8,6 +9,8 @@ Please see LICENSE file in root of repository for full details.
 */
 
 import { useMemo } from 'react';
+import { getStatus, GetStatusOK } from 'neurone/lib/api/matrix/client/v3/presence';
+import { parseMatrixResp } from 'neurone/lib/matrix-request';
 import { Presence } from 'neurone/lib/api/types';
 import { useClient } from './useClient';
 import { useObservableValuePromise } from './useObservableValue';
@@ -36,15 +39,29 @@ export const useUserPresence = (userId: string): UserPresence | undefined => {
   const presenceResult = useObservableValuePromise(presencePromise);
   const presenceObj = presenceResult.value;
 
-  return presenceObj ? getUserPresence(presenceObj) : undefined;
+  const fallback = useQuery({
+    queryKey: ['presence-fallback', ct.session.baseUrl, ct.session.userId, userId],
+    enabled: !!userId && !presenceResult.pending && !presenceObj,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async ({ signal }): Promise<UserPresence | null> => {
+      const response = await ct.requestAuthJSON(getStatus({ pathParams: { userId } }), signal);
+      const [error, result] = await parseMatrixResp<GetStatusOK>(response);
+      if (error || !result.presence) return null;
+      return getUserPresence({ id: userId, presence: result.presence, content: result });
+    },
+  });
+  // HTTP fallback data stays separate so a delayed response cannot overwrite live sync state.
+  if (presenceObj) return getUserPresence(presenceObj);
+  return fallback.data ?? { presence: 'offline', active: false };
 };
 
 export const usePresenceLabel = (): Record<Presence, string> =>
   useMemo(
     () => ({
-      online: 'Active',
-      unavailable: 'Busy',
-      offline: 'Away',
+      online: 'Online',
+      unavailable: 'Idle-Busy',
+      offline: 'Offline',
     }),
     []
   );

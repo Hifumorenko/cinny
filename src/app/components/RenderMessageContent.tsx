@@ -7,10 +7,13 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { HTMLReactParserOptions } from 'html-react-parser';
 import { Opts } from 'linkifyjs';
 import { config } from 'folds';
+import { mxcToHttp } from '../../client/mxcToHttp';
+import { useClient } from '../hooks/useClient';
+import { MessageMediaContext } from './MessageMediaContext';
 import {
   EmptyContent,
   MAudio,
@@ -41,7 +44,7 @@ type RenderMessageContentProps = {
   linkifyOpts: Opts;
   outlineAttachment?: boolean;
 };
-export function RenderMessageContent({
+function RenderMessageContentInner({
   displayName,
   eventType,
   ts,
@@ -75,7 +78,11 @@ export function RenderMessageContent({
     if (filename && filename !== body && body) {
       return (
         <MText
-          style={{ marginTop: config.space.S100 }}
+          style={
+            rContent.msgtype(content) === MsgType.Image
+              ? { marginBottom: config.space.S200 }
+              : { marginTop: config.space.S200 }
+          }
           edited={edited}
           content={content}
           urlPreview={urlPreview}
@@ -137,8 +144,8 @@ export function RenderMessageContent({
   if (msgType === MsgType.Image) {
     return (
       <>
-        <MImage content={content} mediaAutoLoad={mediaAutoLoad} outlined={outlineAttachment} />
         {renderCaption()}
+        <MImage content={content} mediaAutoLoad={mediaAutoLoad} outlined={outlineAttachment} />
       </>
     );
   }
@@ -188,5 +195,34 @@ export function RenderMessageContent({
       htmlReactParserOptions={htmlReactParserOptions}
       linkifyOpts={linkifyOpts}
     />
+  );
+}
+
+export function RenderMessageContent({
+  roomId,
+  senderId,
+  ...props
+}: RenderMessageContentProps & { roomId?: string; senderId?: string }) {
+  const ct = useClient();
+  const { displayName, ts } = props;
+  const member = roomId && senderId ? ct.memberCache.getMember(roomId, senderId) : undefined;
+  const avatar = member?.event.content as { avatar_url?: string } | undefined;
+  const avatarMxc = avatar?.avatar_url;
+  const { baseUrl } = ct.session;
+  const media = useMemo(
+    () => ({
+      senderName: displayName,
+      senderId,
+      timestamp: ts,
+      avatarUrl: avatarMxc
+        ? mxcToHttp(baseUrl, avatarMxc).thumbnail({ width: 96, height: 96, method: 'crop' })
+        : undefined,
+    }),
+    [displayName, senderId, ts, baseUrl, avatarMxc]
+  );
+  return (
+    <MessageMediaContext.Provider value={media}>
+      <RenderMessageContentInner {...props} />
+    </MessageMediaContext.Provider>
   );
 }

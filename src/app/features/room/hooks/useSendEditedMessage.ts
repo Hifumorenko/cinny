@@ -37,6 +37,7 @@ import {
 import { useSetting } from '../../../state/hooks/settings';
 import { getMentionContent, trimReplyFromFormattedBody } from '../../../utils/room';
 import { useAsyncCallback } from '../../../hooks/useAsyncCallback';
+import { editImageCaption } from '../../../utils/imageCaption';
 
 const useSendLocalMessage = () => {
   const ct = useClient();
@@ -122,8 +123,10 @@ export const useSendEditedMessage = (
         );
 
         const prevContent = getPrevContent();
+        const source = rContent.newContent(contentEvent.content) ?? contentEvent.content;
+        const image = rContent.msgtype(source) === MsgType.Image;
 
-        if (plainText === '') {
+        if (plainText === '' && !image) {
           onCancel();
           return undefined;
         }
@@ -145,10 +148,13 @@ export const useSendEditedMessage = (
           }
         }
 
-        const newContent: MessageContent = {
-          msgtype: (rContent.msgtype(contentEvent.content) as MsgType) ?? MsgType.Text,
-          body: plainText,
-        };
+        const newContent: MessageContent = image
+          ? editImageCaption(source, plainText)
+          : {
+              ...source,
+              msgtype: (rContent.msgtype(source) as MsgType) ?? MsgType.Text,
+              body: plainText,
+            };
 
         const mentionData = getMentions(ct, editor);
 
@@ -159,6 +165,8 @@ export const useSendEditedMessage = (
         const mMentions = getMentionContent(Array.from(mentionData.users), mentionData.room);
         newContent['m.mentions'] = mMentions;
 
+        delete newContent.formatted_body;
+        delete newContent.format;
         if (!customHtmlEqualsPlainText(customHtml, plainText)) {
           newContent.format = 'org.matrix.custom.html';
           newContent.formatted_body = customHtml;

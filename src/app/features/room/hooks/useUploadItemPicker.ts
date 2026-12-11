@@ -8,10 +8,13 @@ Please see LICENSE file in root of repository for full details.
 */
 
 import { RefObject, useCallback } from 'react';
+import { useSetting } from '../../../state/hooks/settings';
+import { safeFile } from '../../../utils/mimeTypes';
+import { randomizedFilename } from '../../../utils/uploadFilename';
 import { useFileDropZone } from '../../../hooks/useFileDrop';
 import { useFilePasteHandler } from '../../../hooks/useFilePasteHandler';
 import { useFilePicker } from '../../../hooks/useFilePicker';
-import { safeFile } from '../../../utils/mimeTypes';
+
 import { UploadItem } from '../../../state/room/roomInputDrafts';
 import { useRoom } from '../../../hooks/useRoom';
 import { fulfilledPromiseSettledResult } from '../../../utils/common';
@@ -23,11 +26,19 @@ export const useUploadItemPicker = (
   onPick: (uploadItems: UploadItem[]) => void
 ) => {
   const ct = useClient();
+  const [randomizeFilename] = useSetting('randomizeFilename');
   const roomId = useRoom();
 
   const handleFiles = useCallback(
     async (files: File[]) => {
       const safeFiles = files.map(safeFile);
+      const transportFile = (file: File) =>
+        randomizeFilename
+          ? new File([file], randomizedFilename(file.name), {
+              type: file.type,
+              lastModified: file.lastModified,
+            })
+          : file;
       const uploadItems: UploadItem[] = [];
 
       if (ct.encryptedRooms.read.has(roomId)) {
@@ -37,6 +48,7 @@ export const useUploadItemPicker = (
         encryptFiles.forEach((ef) =>
           uploadItems.push({
             ...ef,
+            file: transportFile(ef.file),
             metadata: {
               markedAsSpoiler: false,
             },
@@ -45,7 +57,7 @@ export const useUploadItemPicker = (
       } else {
         safeFiles.forEach((f) =>
           uploadItems.push({
-            file: f,
+            file: transportFile(f),
             originalFile: f,
             encInfo: undefined,
             metadata: {
@@ -56,7 +68,7 @@ export const useUploadItemPicker = (
       }
       onPick(uploadItems);
     },
-    [roomId, ct, onPick]
+    [roomId, ct, onPick, randomizeFilename]
   );
 
   const pickFile = useFilePicker(handleFiles, true);

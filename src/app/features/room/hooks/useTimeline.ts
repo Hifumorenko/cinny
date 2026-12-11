@@ -216,7 +216,10 @@ export const useTimelineContainerResizeStickBottom = (
         const containerEntry = getResizeObserverEntry(containerEl, entries);
         if (!containerEntry || !scrollElement) return;
 
-        if (atBottomObservable.read) {
+        if (
+          atBottomObservable.read &&
+          !scrollElement.hasAttribute('data-media-gallery-navigating')
+        ) {
           const batchChange = timeline.batch.read.change;
           const liveEnd = timeline.batch.read.next.end;
           const messageArrived = liveEnd && batchChange.type === 'Grow' && batchChange.dir === 'f';
@@ -249,7 +252,10 @@ export const useEditorResizeStickBottom = (
         const scrollElement = getScrollElement();
         if (!editorBaseEntry || !scrollElement) return;
 
-        if (atBottomObservable.read) {
+        if (
+          atBottomObservable.read &&
+          !scrollElement.hasAttribute('data-media-gallery-navigating')
+        ) {
           scrollToBottom(scrollElement);
         }
       };

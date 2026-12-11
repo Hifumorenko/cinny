@@ -7,6 +7,8 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
+import { URL_REG } from './regex';
+
 export const targetFromEvent = (evt: Event, selector: string): Element | undefined => {
   const targets = evt.composedPath() as Element[];
   return targets.find((target) => target.matches?.(selector));
@@ -267,3 +269,23 @@ export const getMouseEventCords = (event: MouseEvent) => ({
   width: 0,
   height: 0,
 });
+
+export const getSpoiledUrls = (formattedBody?: string): Set<string> => {
+  const urls = new Set<string>();
+  if (!formattedBody?.includes('data-mx-spoiler')) return urls;
+
+  try {
+    const doc = new DOMParser().parseFromString(formattedBody, 'text/html');
+    doc.querySelectorAll('[data-mx-spoiler]').forEach((spoiler) => {
+      spoiler.querySelectorAll('a[href]').forEach((anchor) => {
+        const href = anchor.getAttribute('href');
+        if (href) urls.add(href);
+      });
+      spoiler.textContent?.match(URL_REG)?.forEach((url) => urls.add(url));
+    });
+  } catch {
+    // Malformed markup, nothing to treat as spoiled.
+  }
+
+  return urls;
+};

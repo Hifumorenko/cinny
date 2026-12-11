@@ -7,6 +7,7 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
+import { Presence } from 'neurone/lib/api/types';
 import {
   MatrixError,
   MatrixRequest,
@@ -14,9 +15,18 @@ import {
   parseMatrixResp,
 } from 'neurone/lib/matrix-request';
 import { getSync, GetSyncOK } from 'neurone/lib/api/matrix/client/v3/sync';
-import { ObservableValue } from 'neurone/lib/utils/observable';
+import { Observable, ObservableValue } from 'neurone/lib/utils/observable';
 import { ProgressCallback, responseProgress } from './responseProgress';
 import { getInitialSyncFilter, getSyncFilter } from './filter';
+
+const syncPresences = new WeakMap<MatrixRequest, Presence>();
+export const setSyncPresence = async (
+  request: MatrixRequest,
+  presence?: Presence
+): Promise<void> => {
+  if (presence) syncPresences.set(request, presence);
+  else syncPresences.delete(request);
+};
 
 type SyncError = Error | MatrixError;
 
@@ -47,6 +57,7 @@ export const createSync = (request: MatrixRequest): [ObservableValue<SyncValue>,
         searchParams: {
           filter: since ? syncFilter : initialSyncFilter,
           full_state: false,
+          set_presence: syncPresences.get(request),
           timeout: 30000,
           since,
         },
@@ -181,6 +192,7 @@ export const createSyncController = (
 };
 
 export type SyncContext = {
+  processed: Observable<GetSyncOK>;
   observable: ObservableValue<SyncValue>;
   controller: SyncController;
 };

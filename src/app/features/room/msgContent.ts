@@ -63,7 +63,8 @@ const generateThumbnailContent = async (
 export const getImageMsgContent = async (
   ct: ClientContext,
   item: UploadItem,
-  mxc: string
+  mxc: string,
+  name?: string
 ): Promise<IImageContent> => {
   const { file, originalFile, encInfo, metadata } = item;
   const [imgError, imgEl] = await to(loadImageElement(getImageFileUrl(originalFile)));
@@ -71,8 +72,10 @@ export const getImageMsgContent = async (
 
   const content: IImageContent = {
     msgtype: MsgType.Image,
-    filename: file.name,
-    body: file.name,
+    filename: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
+    body:
+      metadata.caption?.trim() ||
+      (name ?? (originalFile instanceof File ? originalFile.name : 'file')),
     [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
   };
   if (imgEl) {
@@ -97,7 +100,8 @@ export const getImageMsgContent = async (
 export const getVideoMsgContent = async (
   ct: ClientContext,
   item: UploadItem,
-  mxc: string
+  mxc: string,
+  name?: string
 ): Promise<IVideoContent> => {
   const { file, originalFile, encInfo, metadata } = item;
 
@@ -106,8 +110,8 @@ export const getVideoMsgContent = async (
 
   const content: IVideoContent = {
     msgtype: MsgType.Video,
-    filename: file.name,
-    body: file.name,
+    filename: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
+    body: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
     [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
   };
   if (videoEl) {
@@ -143,12 +147,12 @@ export const getVideoMsgContent = async (
   return content;
 };
 
-export const getAudioMsgContent = (item: UploadItem, mxc: string): IAudioContent => {
-  const { file, encInfo } = item;
+export const getAudioMsgContent = (item: UploadItem, mxc: string, name?: string): IAudioContent => {
+  const { file, originalFile, encInfo } = item;
   const content: IAudioContent = {
     msgtype: MsgType.Audio,
-    filename: file.name,
-    body: file.name,
+    filename: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
+    body: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
     info: {
       mimetype: file.type,
       size: file.size,
@@ -165,12 +169,12 @@ export const getAudioMsgContent = (item: UploadItem, mxc: string): IAudioContent
   return content;
 };
 
-export const getFileMsgContent = (item: UploadItem, mxc: string): IFileContent => {
-  const { file, encInfo } = item;
+export const getFileMsgContent = (item: UploadItem, mxc: string, name?: string): IFileContent => {
+  const { file, originalFile, encInfo } = item;
   const content: IFileContent = {
     msgtype: MsgType.File,
-    body: file.name,
-    filename: file.name,
+    body: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
+    filename: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
     info: {
       mimetype: file.type,
       size: file.size,

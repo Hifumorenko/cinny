@@ -18,7 +18,10 @@
     "typecheck": "tsc --noEmit",
     "prepare": "husky install",
     "commit": "git-cz",
-    "bump": "node scripts/update-version.js"
+    "bump": "node scripts/update-version.js",
+    "test:notifications": "node --test tests/notificationCooldown.test.mjs tests/systemNotifications.test.mjs tests/messageNotifications.test.mjs",
+    "test:presence": "node --test tests/desktopPresence.test.mjs",
+    "test:migration": "node --test tests/*.test.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx}": "eslint",
@@ -40,6 +43,8 @@
     "@tanstack/react-query": "5.24.1",
     "@tanstack/react-query-devtools": "5.24.1",
     "@tanstack/react-virtual": "3.2.0",
+    "@tauri-apps/api": "2.7.0",
+    "@tauri-apps/plugin-global-shortcut": "2.4.1",
     "@vanilla-extract/css": "1.9.3",
     "@vanilla-extract/recipes": "0.3.0",
     "@vanilla-extract/vite-plugin": "3.7.1",

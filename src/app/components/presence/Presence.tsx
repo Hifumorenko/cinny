@@ -32,9 +32,10 @@ const PresenceToColor: Record<Presence, MainColor> = {
 
 type PresenceBadgeProps = {
   presence: Presence;
+  status?: string;
   size?: '200' | '300' | '400' | '500';
 };
-export function PresenceBadge({ presence, size }: PresenceBadgeProps) {
+export function PresenceBadge({ presence, size, status }: PresenceBadgeProps) {
   const label = usePresenceLabel();
   const badgeLabelId = useId();
 
@@ -47,7 +48,10 @@ export function PresenceBadge({ presence, size }: PresenceBadgeProps) {
       tooltip={
         <Tooltip id={badgeLabelId}>
           <Box style={{ maxWidth: toRem(250) }} alignItems="Baseline" gap="100">
-            <Text size="L400">{label[presence]}</Text>
+            <Text size="L400">
+              {label[presence]}
+              {status ? ` ? ${status}` : ''}
+            </Text>
           </Box>
         </Tooltip>
       }
@@ -63,6 +67,20 @@ export function PresenceBadge({ presence, size }: PresenceBadgeProps) {
         />
       )}
     </TooltipProvider>
+  );
+}
+
+type PresenceStatusTextProps = {
+  status?: string;
+};
+/** The custom status message a user set for themself, not the presence state. */
+export function PresenceStatusText({ status }: PresenceStatusTextProps) {
+  if (!status) return null;
+
+  return (
+    <Text size="T200" priority="300" truncate>
+      {status}
+    </Text>
   );
 }
 

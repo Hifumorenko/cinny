@@ -8,6 +8,7 @@ Please see LICENSE file in root of repository for full details.
 */
 
 export enum AccountDataEvent {
+  CinnyGifFavorites = 'in.cinny.gif_favorites',
   PushRules = 'm.push_rules',
   Direct = 'm.direct',
   IgnoredUserList = 'm.ignored_user_list',

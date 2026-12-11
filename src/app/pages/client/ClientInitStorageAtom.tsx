@@ -8,6 +8,8 @@ Please see LICENSE file in root of repository for full details.
 */
 
 import React, { ReactNode, useMemo } from 'react';
+import { makeDirectCategoriesAtom } from '../../state/directCategories';
+import { DirectCategoriesProvider } from '../../state/hooks/directCategories';
 import { makeClosedNavCategoriesAtom } from '../../state/closedNavCategories';
 import { ClosedNavCategoriesProvider } from '../../state/hooks/closedNavCategories';
 import { makeClosedLobbyCategoriesAtom } from '../../state/closedLobbyCategories';
@@ -38,6 +40,7 @@ export function ClientInitStorageAtom({ children }: ClientInitStorageAtomProps) 
 
   const callPreferencesAtom = useMemo(() => makeCallPreferencesAtom(userId), [userId]);
 
+  const directCategoriesAtom = useMemo(() => makeDirectCategoriesAtom(userId), [userId]);
   const settingsAtom = useMemo(() => makeSettingsAtom(userId), [userId]);
 
   return (
@@ -46,7 +49,11 @@ export function ClientInitStorageAtom({ children }: ClientInitStorageAtomProps) 
         <NavToActivePathProvider value={navToActivePathAtom}>
           <OpenedSidebarFolderProvider value={openedSidebarFolderAtom}>
             <CallPreferencesProvider value={callPreferencesAtom}>
-              <SettingsAtomProvider value={settingsAtom}>{children}</SettingsAtomProvider>
+              <SettingsAtomProvider value={settingsAtom}>
+                <DirectCategoriesProvider value={directCategoriesAtom}>
+                  {children}
+                </DirectCategoriesProvider>
+              </SettingsAtomProvider>
             </CallPreferencesProvider>
           </OpenedSidebarFolderProvider>
         </NavToActivePathProvider>

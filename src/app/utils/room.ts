@@ -274,7 +274,10 @@ export const canEditEvent = (ct: ClientContext, event: MessageEventWithoutRoomId
     event.sender === ct.session.userId &&
     (!relationType || relationType === RelationType.Thread) &&
     event.type === MessageEvent.RoomMessage &&
-    (msgType === MsgType.Text || msgType === MsgType.Emote || msgType === MsgType.Notice)
+    (msgType === MsgType.Text ||
+      msgType === MsgType.Emote ||
+      msgType === MsgType.Notice ||
+      msgType === MsgType.Image)
   );
 };
 

@@ -7,6 +7,20 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
+import {
+  Tooltip,
+  TooltipProvider,
+  Box,
+  Checkbox,
+  Icon,
+  IconButton,
+  Icons,
+  Line,
+  PopOut,
+  Scroll,
+  Text,
+  config,
+} from 'folds';
 import React, {
   KeyboardEventHandler,
   RefObject,
@@ -20,7 +34,11 @@ import { useAtom } from 'jotai';
 import { isKeyHotkey } from 'is-hotkey';
 import { ReactEditor } from 'slate-react';
 import { Editor } from 'slate';
-import { Box, Checkbox, Icon, IconButton, Icons, Line, PopOut, Scroll, Text, config } from 'folds';
+import { KlipyGif } from '../../plugins/klipy';
+import * as css from './RoomInput.css';
+import { stripTwitterUrlQueries } from '../../plugins/fixupx';
+import { MessageContent, MsgType } from '../../../types/matrix/common';
+import { clearDetachedDraft, rememberDetachedDraft } from '../../utils/detachedDraft';
 
 import {
   CustomEditor,
@@ -38,6 +56,11 @@ import {
   moveCursor,
   resetEditorHistory,
   isEmptyEditor,
+  toPlainText,
+  toMatrixCustomHTML,
+  trimCustomHtml,
+  getMentions,
+  customHtmlEqualsPlainText,
 } from '../../components/editor';
 import { EmojiBoard, EmojiBoardTab } from '../../components/emoji-board';
 import { UseStateProvider } from '../../components/UseStateProvider';
@@ -71,6 +94,7 @@ import { usePowerLevelTagsContext } from '../../hooks/usePowerLevelTags';
 import { useComposingCheck } from '../../hooks/useComposingCheck';
 import {
   useSendMessage,
+  useSendGifMessage,
   useSendStickerMessage,
   useSendUploadMessage,
 } from './hooks/useSendMessage';
@@ -93,6 +117,12 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     const roomId = useRoom();
     const encryptedRooms = useObservableValue(ct.encryptedRooms);
 
+    const [isMarkdown] = useSetting('isMarkdown');
+    const [sendError, setSendError] = useState(false);
+    const submittingRef = useRef(false);
+    const [randomizeFilename, setRandomizeFilename] = useSetting('randomizeFilename');
+    const [klipyApiKey] = useSetting('klipyApiKey');
+    const sendGif = useSendGifMessage(threadId);
     const [enterForNewline] = useSetting('enterForNewline');
     const [hideActivity] = useSetting('hideActivity');
     const [legacyUsernameColor] = useSetting('legacyUsernameColor');
@@ -109,6 +139,13 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     const [draft, setDraft] = useAtom(composerToDraftAtom(composerId));
     const [replyDraft, setReplyDraft] = useAtom(composerToReplyDraftAtom(composerId));
     const replyUserID = replyDraft?.userId;
+    const handleGifSelect = async (gif: KlipyGif) => {
+      await sendGif(
+        gif.sendUrl,
+        replyDraft ? { userId: replyDraft.userId, eventId: replyDraft.eventId, ping } : undefined
+      );
+      setReplyDraft((current) => (current === replyDraft ? undefined : current));
+    };
 
     const powerLevelTags = usePowerLevelTagsContext();
     const creatorsTag = useRoomCreatorsTag();
@@ -166,6 +203,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
       () => () => {
         if (!isEmptyEditor(editor)) {
           const parsedDraft = JSON.parse(JSON.stringify(editor.children));
+          rememberDetachedDraft(editor, editor.children, parsedDraft);
           setDraft(parsedDraft);
         } else {
           setDraft(undefined);
@@ -176,24 +214,88 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
       [roomId, editor, setDraft]
     );
 
-    const submit = useCallback(() => {
-      uploadBoardHandlers.current?.handleSend();
-
-      sendMessage(
-        replyDraft
-          ? {
-              userId: replyDraft.userId,
-              eventId: replyDraft.eventId,
-              ping,
+    const handleSendUploads = useCallback(
+      async (items: typeof uploadItems, uploads: Parameters<typeof sendUploads>[1]) => {
+        const snapshot = editor.children;
+        const hasImage = uploads.some((upload) => upload.file.type.startsWith('image'));
+        const replyTo = replyDraft
+          ? { userId: replyDraft.userId, eventId: replyDraft.eventId, ping }
+          : undefined;
+        let caption: MessageContent | undefined;
+        if (hasImage) {
+          const body = stripTwitterUrlQueries(toPlainText(snapshot, isMarkdown).trim());
+          if (body) {
+            const html = stripTwitterUrlQueries(
+              trimCustomHtml(
+                toMatrixCustomHTML(snapshot, {
+                  allowTextFormatting: true,
+                  allowBlockMarkdown: isMarkdown,
+                  allowInlineMarkdown: isMarkdown,
+                })
+              )
+            );
+            const mentions = getMentions(ct, editor);
+            caption = {
+              msgtype: MsgType.Text,
+              body,
+              'm.mentions': { user_ids: [...mentions.users], room: mentions.room },
+            };
+            if (!customHtmlEqualsPlainText(html, body)) {
+              caption.format = 'org.matrix.custom.html';
+              caption.formatted_body = html;
             }
-          : undefined
-      );
+          }
+        } else await sendMessage(replyTo);
+        await sendUploads(items, uploads, replyTo, caption, () => {
+          clearDetachedDraft(editor, snapshot, setDraft);
+          if (editor.children === snapshot) {
+            resetEditor(editor);
+            resetEditorHistory(editor);
+          }
+        });
+        if (hasImage) clearDetachedDraft(editor, snapshot, setDraft);
+        if (hasImage && editor.children === snapshot) {
+          resetEditor(editor);
+          resetEditorHistory(editor);
+        }
+        setReplyDraft((current) => (current === replyDraft ? undefined : current));
+        sendTypingStatus(false);
+      },
+      [
+        ct,
+        editor,
+        isMarkdown,
+        replyDraft,
+        ping,
+        sendMessage,
+        sendUploads,
+        sendTypingStatus,
+        setReplyDraft,
+        setDraft,
+      ]
+    );
 
-      resetEditor(editor);
-      resetEditorHistory(editor);
-      setReplyDraft(undefined);
-      sendTypingStatus(false);
-    }, [editor, replyDraft, ping, sendTypingStatus, setReplyDraft, sendMessage]);
+    const submit = useCallback(async () => {
+      if (submittingRef.current) return;
+      submittingRef.current = true;
+      setSendError(false);
+      try {
+        if (uploadItems.length) {
+          await uploadBoardHandlers.current?.handleSend();
+          return;
+        }
+        await sendMessage(
+          replyDraft ? { userId: replyDraft.userId, eventId: replyDraft.eventId, ping } : undefined
+        );
+        setReplyDraft((current) => (current === replyDraft ? undefined : current));
+        sendTypingStatus(false);
+      } catch (error) {
+        setSendError(true);
+        console.error(error);
+      } finally {
+        submittingRef.current = false;
+      }
+    }, [uploadItems.length, sendMessage, replyDraft, ping, setReplyDraft, sendTypingStatus]);
 
     const handleKeyDown: KeyboardEventHandler = useCallback(
       (evt) => {
@@ -252,6 +354,11 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
 
     return (
       <div ref={ref}>
+        {sendError && (
+          <Text size="T200" role="alert">
+            Could not prepare your message. Your draft is still available; please try again.
+          </Text>
+        )}
         {uploadItems.length > 0 && (
           <UploadBoard
             header={
@@ -260,7 +367,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
                 onToggle={() => setUploadBoard(!uploadBoard)}
                 uploadItems={uploadItems}
                 uploadsAtom={uploadsAtom}
-                onSend={sendUploads}
+                onSend={handleSendUploads}
                 imperativeHandlerRef={uploadBoardHandlers}
                 onCancel={dropUploads}
               />
@@ -387,6 +494,19 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
               >
                 <Icon src={toolbar ? Icons.AlphabetUnderline : Icons.Alphabet} />
               </IconButton>
+              <IconButton
+                variant="SurfaceVariant"
+                size="300"
+                radii="300"
+                onClick={() => setRandomizeFilename((v) => !v)}
+                aria-pressed={randomizeFilename}
+                aria-label="Randomize Filenames on Upload"
+              >
+                <Icon
+                  src={randomizeFilename ? Icons.EyeBlind : Icons.Eye}
+                  filled={randomizeFilename}
+                />
+              </IconButton>
               <UseStateProvider initial={undefined}>
                 {(emojiBoardTab: EmojiBoardTab | undefined, setEmojiBoardTab) => (
                   <PopOut
@@ -407,7 +527,20 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
                         returnFocusOnDeactivate={false}
                         onEmojiSelect={handleEmoticonSelect}
                         onCustomEmojiSelect={handleEmoticonSelect}
-                        onStickerSelect={sendSticker}
+                        onStickerSelect={async (mxc, shortcode, label) => {
+                          await sendSticker(
+                            mxc,
+                            shortcode,
+                            label,
+                            replyDraft
+                              ? { userId: replyDraft.userId, eventId: replyDraft.eventId, ping }
+                              : undefined
+                          );
+                          setReplyDraft((current) =>
+                            current === replyDraft ? undefined : current
+                          );
+                        }}
+                        onGifSelect={handleGifSelect}
                         requestClose={() => {
                           setEmojiBoardTab((t) => {
                             if (t) {
@@ -451,6 +584,46 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
                         }
                       />
                     </IconButton>
+                    {klipyApiKey ? (
+                      <IconButton
+                        aria-pressed={emojiBoardTab === EmojiBoardTab.Gif}
+                        aria-label="GIF Search"
+                        onClick={() => setEmojiBoardTab(EmojiBoardTab.Gif)}
+                        variant="SurfaceVariant"
+                        size="300"
+                        radii="300"
+                      >
+                        <span className={css.GifBadge}>GIF</span>
+                      </IconButton>
+                    ) : (
+                      <TooltipProvider
+                        delay={200}
+                        position="Top"
+                        tooltip={
+                          <Tooltip id="composer-gif-disabled">
+                            <Text size="T300">
+                              Add a Klipy API key in Settings → General to use GIFs.
+                            </Text>
+                          </Tooltip>
+                        }
+                      >
+                        {(triggerRef) => (
+                          <IconButton
+                            ref={triggerRef}
+                            aria-disabled
+                            aria-describedby="composer-gif-disabled"
+                            aria-label="GIF Search (API key required)"
+                            variant="SurfaceVariant"
+                            size="300"
+                            radii="300"
+                            style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                            onClick={(evt) => evt.preventDefault()}
+                          >
+                            <span className={css.GifBadge}>GIF</span>
+                          </IconButton>
+                        )}
+                      </TooltipProvider>
+                    )}
                   </PopOut>
                 )}
               </UseStateProvider>

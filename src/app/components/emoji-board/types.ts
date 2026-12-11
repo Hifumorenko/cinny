@@ -10,6 +10,7 @@ Please see LICENSE file in root of repository for full details.
 export enum EmojiBoardTab {
   Emoji = 'Emoji',
   Sticker = 'Sticker',
+  Gif = 'Gif',
 }
 
 export enum EmojiType {

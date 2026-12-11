@@ -1,33 +1,26 @@
-/*
-Cinny Project
-Copyright 2021-present Ajay Bura
-SPDX-License-Identifier: AGPL-3.0-only
-https://cinny.in
-
-Please see LICENSE file in root of repository for full details.
-*/
-
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Icon, IconButton, Icons, Scroll, Spinner, Text, as, color, config } from 'folds';
-import { getPreviewUrl, GetPreviewUrlOK } from 'neurone/lib/api/matrix/client/v1/media';
-import { parseMatrixResp, printMatrixError } from 'neurone/lib/matrix-request';
-import { ObjectReader } from 'neurone/lib/utils';
+import { Box, Icon, IconButton, Icons, Scroll, Spinner, Text, as, config } from 'folds';
+import { LinkPreview, fetchLinkPreview, previewMediaUrl } from '../../plugins/url-preview';
 import { ImageOverlay } from '../ImageOverlay';
 import { AsyncStatus, useAsyncCallback } from '../../hooks/useAsyncCallback';
-import { UrlPreview, UrlPreviewContent, UrlPreviewDescription, UrlPreviewImg } from './UrlPreview';
+import { useClient } from '../../hooks/useClient';
+import {
+  UrlPreview,
+  UrlPreviewAccent,
+  UrlPreviewContent,
+  UrlPreviewDescription,
+  UrlPreviewImg,
+} from './UrlPreview';
 import {
   getIntersectionObserverEntry,
   useIntersectionObserver,
 } from '../../hooks/useIntersectionObserver';
 import * as css from './UrlPreviewCard.css';
+import * as previewCss from './UrlPreview.css';
 import { tryDecodeURIComponent } from '../../utils/dom';
 import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
-import { useClient } from '../../hooks/useClient';
-import { mxcToHttp } from '../../../client/mxcToHttp';
 import { ImageViewer } from '../image-viewer';
 import { onEnterOrSpace } from '../../utils/keyboard';
-
-const linkStyles = { color: color.Success.Main };
 
 export const UrlPreviewCard = as<'div', { url: string; ts: number }>(
   ({ url, ts, ...props }, ref) => {
@@ -35,70 +28,44 @@ export const UrlPreviewCard = as<'div', { url: string; ts: number }>(
     const useAuthentication = useMediaAuthentication();
     const [viewer, setViewer] = useState(false);
     const [previewStatus, loadPreview] = useAsyncCallback(
-      useCallback(async () => {
-        const resp = await ct.requestAuthJSON(
-          getPreviewUrl({
-            searchParams: {
-              url,
-              ts,
-            },
-          })
-        );
-        const [err, result] = await parseMatrixResp<GetPreviewUrlOK>(resp);
-        if (err) {
-          throw new Error(printMatrixError(err));
-        }
-        return result;
-      }, [url, ts, ct])
+      useCallback(() => fetchLinkPreview(ct, url, ts), [url, ts, ct])
     );
 
     useEffect(() => {
-      loadPreview();
+      loadPreview().catch(() => undefined);
     }, [loadPreview]);
 
-    const renderContent = (prev: GetPreviewUrlOK) => {
-      const ogImage = ObjectReader.string(prev, 'og:image');
+    if (previewStatus.status === AsyncStatus.Error) return null;
 
-      const thumbUrl =
-        ogImage &&
-        mxcToHttp(ct.session.baseUrl, ogImage, useAuthentication).thumbnail({
-          width: 256,
-          height: 256,
-          method: 'scale',
-        });
+    const renderContent = (prev: LinkPreview) => {
+      const thumbUrl = previewMediaUrl(
+        ct,
+        prev['og:image'] || '',
+        useAuthentication,
+        800,
+        600,
+        'scale',
+        false
+      );
 
-      const imgUrl = ogImage && mxcToHttp(ct.session.baseUrl, ogImage, useAuthentication).url();
-
-      const title = ObjectReader.string(prev, 'og:title');
-      const description = ObjectReader.string(prev, 'og:description');
-      const siteName = ObjectReader.string(prev, 'og:site_name');
+      const imgUrl = previewMediaUrl(ct, prev['og:image'] || '', useAuthentication);
 
       return (
         <>
-          {thumbUrl && (
-            <UrlPreviewImg
-              src={thumbUrl}
-              alt={title}
-              title={title}
-              tabIndex={0}
-              onKeyDown={(evt) => onEnterOrSpace(() => setViewer(true))(evt)}
-              onClick={() => setViewer(true)}
-            />
-          )}
+          <UrlPreviewAccent />
           {imgUrl && (
             <ImageOverlay
               src={imgUrl}
-              alt={title ?? imgUrl}
+              alt={prev['og:title'] ?? url}
               viewer={viewer}
               requestClose={() => {
                 setViewer(false);
               }}
-              renderViewer={(p) => <ImageViewer {...p} />}
+              renderViewer={(p) => <ImageViewer {...p} canOpenExternally={!useAuthentication} />}
             />
           )}
           <UrlPreviewContent>
             <Text
-              style={linkStyles}
               truncate
               as="a"
               href={url}
@@ -107,26 +74,44 @@ export const UrlPreviewCard = as<'div', { url: string; ts: number }>(
               size="T200"
               priority="300"
             >
-              {siteName ? `${siteName} | ` : null}
-              {tryDecodeURIComponent(url)}
+              {typeof prev['og:site_name'] === 'string'
+                ? prev['og:site_name']
+                : tryDecodeURIComponent(url)}
             </Text>
-            <Text truncate priority="400">
-              <b>{title}</b>
+            <Text
+              className={previewCss.UrlPreviewTitle}
+              as="a"
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <b>{prev['og:title'] || tryDecodeURIComponent(url)}</b>
             </Text>
-            <Text size="T200" priority="300">
-              <UrlPreviewDescription>{description}</UrlPreviewDescription>
-            </Text>
+            {prev['og:description'] && (
+              <Text size="T200" priority="300">
+                <UrlPreviewDescription>{prev['og:description']}</UrlPreviewDescription>
+              </Text>
+            )}
+            {thumbUrl && (
+              <UrlPreviewImg
+                src={thumbUrl}
+                alt={prev['og:title']}
+                title={prev['og:title']}
+                tabIndex={0}
+                onKeyDown={(evt) => onEnterOrSpace(() => setViewer(true))(evt)}
+                onClick={() => setViewer(true)}
+              />
+            )}
           </UrlPreviewContent>
         </>
       );
     };
 
     return (
-      <UrlPreview {...props} ref={ref}>
-        {previewStatus.status === AsyncStatus.Success && renderContent(previewStatus.data)}
-        {previewStatus.status === AsyncStatus.Error && renderContent({})}
-        {(previewStatus.status === AsyncStatus.Loading ||
-          previewStatus.status === AsyncStatus.Idle) && (
+      <UrlPreview {...props} ref={ref} style={{ minHeight: config.space.S700 }}>
+        {previewStatus.status === AsyncStatus.Success ? (
+          renderContent(previewStatus.data)
+        ) : (
           <Box grow="Yes" alignItems="Center" justifyContent="Center">
             <Spinner variant="Secondary" size="400" />
           </Box>

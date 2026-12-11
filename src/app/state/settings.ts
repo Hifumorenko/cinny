@@ -51,6 +51,11 @@ export interface Settings {
   encUrlPreview: boolean;
   showHiddenEvents: boolean;
   legacyUsernameColor: boolean;
+  /** Toggled from the composer (see RoomInput's eye icon), not exposed as a Settings-page control. */
+  randomizeFilename: boolean;
+
+  pushToTalk: boolean;
+  pushToTalkKeys: string[];
 
   showNotifications: boolean;
   isNotificationSounds: boolean;
@@ -59,6 +64,14 @@ export interface Settings {
   dateFormatString: string;
 
   developerTools: boolean;
+
+  /**
+   * Personal Klipy API key (https://klipy.com/developers) used by the GIF
+   * picker. Stored per-user in localStorage — never bundled with the app — so
+   * no shared key ships in the build. The GIF picker button stays hidden until
+   * this is set.
+   */
+  klipyApiKey: string;
 }
 
 const defaultSettings: Settings = {
@@ -70,7 +83,7 @@ const defaultSettings: Settings = {
   isMarkdown: true,
   editorToolbar: false,
   threadEditorToolbar: false,
-  twitterEmoji: false,
+  twitterEmoji: true,
   pageZoom: 100,
   hideActivity: false,
   roomListShowAvatar: false,
@@ -87,6 +100,10 @@ const defaultSettings: Settings = {
   encUrlPreview: false,
   showHiddenEvents: false,
   legacyUsernameColor: false,
+  randomizeFilename: true,
+
+  pushToTalk: false,
+  pushToTalkKeys: ['ShiftLeft'],
 
   showNotifications: true,
   isNotificationSounds: true,
@@ -95,6 +112,7 @@ const defaultSettings: Settings = {
   dateFormatString: 'D MMM YYYY',
 
   developerTools: false,
+  klipyApiKey: '',
 };
 
 const STORAGE_KEY = 'settings';
@@ -114,7 +132,7 @@ export const makeSettingsAtom = (userId: string): SettingsAtom => {
       }
       // end of migration
 
-      return getLocalStorageItem<Settings>(key, migrateSettings);
+      return { ...defaultSettings, ...getLocalStorageItem<Settings>(key, migrateSettings) };
     },
     (key, settings) => {
       setLocalStorageItem(key, settings);

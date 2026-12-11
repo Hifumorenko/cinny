@@ -10,6 +10,7 @@ Please see LICENSE file in root of repository for full details.
 import FocusTrap from 'focus-trap-react';
 import React from 'react';
 import { config, Menu, MenuItem, Text } from 'folds';
+import { useRoomMembersAPI } from '../hooks/useRoomMembers';
 import { stopPropagation } from '../utils/keyboard';
 import { useMembershipFilterMenu } from '../hooks/useMemberFilter';
 
@@ -23,7 +24,7 @@ export function MembershipFilterMenu({
   onSelect,
   requestClose,
 }: MembershipFilterMenuProps) {
-  const membershipFilterMenu = useMembershipFilterMenu();
+  const membershipFilterMenu = useMembershipFilterMenu(useRoomMembersAPI().getMembership);
 
   return (
     <FocusTrap

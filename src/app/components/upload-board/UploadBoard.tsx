@@ -7,7 +7,7 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
-import React, { MutableRefObject, ReactNode, useImperativeHandle, useRef } from 'react';
+import React, { MutableRefObject, ReactNode, useImperativeHandle, useRef, useState } from 'react';
 import { Badge, Box, Chip, Header, Icon, Icons, Spinner, Text, as, percent } from 'folds';
 import classNames from 'classnames';
 import { useAtomValue } from 'jotai';
@@ -56,6 +56,7 @@ export function UploadBoardHeader({
   imperativeHandlerRef,
 }: UploadBoardHeaderProps) {
   const sendingRef = useRef(false);
+  const [sendError, setSendError] = useState(false);
   const uploads = useAtomValue(uploadsAtom);
 
   const isSuccess = uploads.every((upload) => upload.status === UploadStatus.Success);
@@ -75,13 +76,16 @@ export function UploadBoardHeader({
   );
 
   const handleSend = async () => {
-    if (sendingRef.current) return;
+    if (sendingRef.current || !isSuccess || !uploads.length) return;
     sendingRef.current = true;
-    await onSend(
-      uploadItems,
-      uploads.filter((upload) => upload.status === UploadStatus.Success) as UploadSuccess[]
-    );
-    sendingRef.current = false;
+    setSendError(false);
+    try {
+      await onSend(uploadItems, uploads as UploadSuccess[]);
+    } catch {
+      setSendError(true);
+    } finally {
+      sendingRef.current = false;
+    }
   };
 
   useImperativeHandle(imperativeHandlerRef, () => ({
@@ -104,10 +108,11 @@ export function UploadBoardHeader({
         <Text size="H6">Files</Text>
       </Box>
       <Box className={css.UploadBoardHeaderContent} alignItems="Center" gap="100">
+        {sendError && <Text size="L400">Failed to send files. Try again.</Text>}
         {isSuccess && (
           <Chip
             as="button"
-            onClick={handleSend}
+            onClick={() => handleSend().catch(() => undefined)}
             variant="Primary"
             radii="Pill"
             outlined

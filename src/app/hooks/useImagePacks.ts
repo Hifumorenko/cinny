@@ -75,8 +75,22 @@ export const useGlobalImagePacks = (): PendingObservableResult<ImagePack[]> => {
       (roomPackEvents) =>
         roomPackEvents
           .filter((p) => !!p)
+          .sort((a, b) => {
+            const content = emoteRoomsObjResult.value?.event.content as
+              | { rooms?: Record<string, Record<string, { order?: number }>> }
+              | undefined;
+            const aOrder =
+              content?.rooms?.[a.roomId]?.[a.event.state_key]?.order ?? Number.MAX_SAFE_INTEGER;
+            const bOrder =
+              content?.rooms?.[b.roomId]?.[b.event.state_key]?.order ?? Number.MAX_SAFE_INTEGER;
+            return (
+              aOrder - bOrder ||
+              a.event.origin_server_ts - b.event.origin_server_ts ||
+              a.id.localeCompare(b.id)
+            );
+          })
           .map((packEvent) => ImagePack.fromStateEvent(packEvent.roomId, packEvent.event)),
-      []
+      [emoteRoomsObjResult.value]
     )
   );
 };
@@ -106,9 +120,14 @@ export const useRoomImagePacks = (roomId: string): PendingObservableResult<Image
     roomPackEventsResult,
     useCallback(
       (roomPackEvents) =>
-        roomPackEvents.map((roomPackEvent) =>
-          ImagePack.fromStateEvent(roomPackEvent.roomId, roomPackEvent.event)
-        ),
+        [...roomPackEvents]
+          .sort(
+            (a, b) =>
+              a.event.origin_server_ts - b.event.origin_server_ts || a.id.localeCompare(b.id)
+          )
+          .map((roomPackEvent) =>
+            ImagePack.fromStateEvent(roomPackEvent.roomId, roomPackEvent.event)
+          ),
       []
     )
   );
@@ -160,6 +179,10 @@ export const useRoomsImagePacks = (rooms: string[]): PendingObservableResult<Ima
       (roomPackEvents) =>
         roomPackEvents
           .filter((p) => !!p)
+          .sort(
+            (a, b) =>
+              a.event.origin_server_ts - b.event.origin_server_ts || a.id.localeCompare(b.id)
+          )
           .map((roomPackEvent) =>
             ImagePack.fromStateEvent(roomPackEvent.roomId, roomPackEvent.event)
           ),

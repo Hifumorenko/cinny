@@ -19,6 +19,7 @@ export const getComposerId = (roomId: string, threadId?: string) => `${roomId}${
 
 export type UploadMetadata = {
   markedAsSpoiler: boolean;
+  caption?: string;
 };
 
 export type UploadItem = {

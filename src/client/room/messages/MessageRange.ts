@@ -29,6 +29,8 @@ export class MessageRange implements Disposable {
   /**
    * View saves this on unmount to restore later.
    */
+  private keepStart: ((index: number) => boolean) | undefined;
+
   public scrollTopCache: number | undefined;
 
   static rangeLimit = 80;
@@ -74,8 +76,24 @@ export class MessageRange implements Disposable {
       if (oldLen !== size && batch.next.end) {
         // keep timeline at live end and updated
         const lenAdded = size - oldLen;
+        let nextStart = 0;
+        if (size > MessageRange.rangeLimit) {
+          const current = this.info.read;
+          nextStart = current.start + lenAdded;
+          // A sync batch may add enough events to jump past a visible item.
+          // Inspect the old items being dropped, bounded by the old range.
+          if (this.keepStart) {
+            const dropEnd = Math.min(nextStart, current.end);
+            for (let index = current.start; index < dropEnd; index += 1) {
+              if (this.keepStart(index)) {
+                nextStart = index;
+                break;
+              }
+            }
+          }
+        }
         this.setRange({
-          start: size <= MessageRange.rangeLimit ? 0 : lenAdded + this.info.read.start,
+          start: nextStart,
           end: lenAdded + this.info.read.end,
         });
       }
@@ -98,6 +116,10 @@ export class MessageRange implements Disposable {
       start: this.info.read.start + lenthChange,
       end: this.info.read.end + lenthChange,
     };
+  }
+
+  public setKeepStart(predicate?: (index: number) => boolean) {
+    this.keepStart = predicate;
   }
 
   public setRange(info: RangeInfo) {

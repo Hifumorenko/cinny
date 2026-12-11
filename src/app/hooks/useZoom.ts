@@ -1,12 +1,3 @@
-/*
-Cinny Project
-Copyright 2021-present Ajay Bura
-SPDX-License-Identifier: AGPL-3.0-only
-https://cinny.in
-
-Please see LICENSE file in root of repository for full details.
-*/
-
 import { useState } from 'react';
 
 export const useZoom = (step: number, min = 0.1, max = 5) => {
@@ -26,10 +17,18 @@ export const useZoom = (step: number, min = 0.1, max = 5) => {
     });
   };
 
+  /** Same clamping as `zoomIn`/`zoomOut`, for a continuous input like a wheel. */
+  const zoomBy = (delta: number) => {
+    setZoom((z) => Math.min(max, Math.max(min, z + delta)));
+  };
+
   return {
     zoom,
     setZoom,
     zoomIn,
     zoomOut,
+    zoomBy,
+    min,
+    max,
   };
 };

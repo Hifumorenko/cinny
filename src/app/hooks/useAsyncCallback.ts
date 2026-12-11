@@ -123,7 +123,8 @@ export const useAsyncCallbackValue = <TData, TError>(
   const [state, load] = useAsyncCallback<TData, TError, []>(asyncCallback);
 
   useEffect(() => {
-    load();
+    // Automatic loads expose failure through state; explicit retries still reject.
+    load().catch(() => undefined);
   }, [load]);
 
   return [state, load];

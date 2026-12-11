@@ -27,6 +27,7 @@ import { syncLatestEvent } from './syncLatestEvent';
 import { SyncValue } from './sync';
 
 export type SyncResponseManagerCallbacks = {
+  onEventsWritten?: (response: GetSyncOK) => void;
   onWriteComplete: () => void;
   onSyncToken: (token: string) => void;
   onVerificationRequest: (verificationFlow: OutboundVerification | InboundVerification) => void;
@@ -63,6 +64,7 @@ export class SyncResponseManager implements Disposable {
     try {
       await this.beforeWrite(response);
       await writeSync(this.ct, response);
+      if (!this.firstSync) this.callbacks.onEventsWritten?.(response);
       await this.afterWrite(response.next_batch);
     } catch (error) {
       console.error('Failed to write sync properly!');

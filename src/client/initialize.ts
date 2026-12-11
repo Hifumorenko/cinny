@@ -7,9 +7,10 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
+import { GetSyncOK } from 'neurone/lib/api/matrix/client/v3/sync';
 import { MatrixRequest } from 'neurone/lib/matrix-request';
 import { Disposer } from 'neurone/lib/utils/disposable';
-import { ObservableValue } from 'neurone/lib/utils/observable';
+import { Observable, ObservableValue } from 'neurone/lib/utils/observable';
 import { removeSession, Session } from './sessions';
 import {
   ClientContext,
@@ -120,6 +121,8 @@ export const initializeClient = async (session: Session): Promise<InitializeClie
     () => syncTokenObservable.read
   );
   const firstSync = new ObservableValue(true, publisherKey);
+  const processedSync = new Observable<GetSyncOK>(publisherKey);
+  disposer.collect(processedSync);
 
   const decryption = new DecryptionManager(machine);
 
@@ -191,6 +194,7 @@ export const initializeClient = async (session: Session): Promise<InitializeClie
     megolmBackup,
     sync: {
       observable: syncObservable,
+      processed: processedSync,
       controller: syncController,
     },
     firstSync,
@@ -203,6 +207,7 @@ export const initializeClient = async (session: Session): Promise<InitializeClie
   const machineManager = new MachineManager(ct);
 
   const syncResponseManager = new SyncResponseManager(ct, syncTokenObservable, {
+    onEventsWritten: (response) => processedSync.publish(publisherKey, response),
     onWriteComplete: () => {
       if (firstSync.read) firstSync.publish(publisherKey, false);
       onWriteComplete();

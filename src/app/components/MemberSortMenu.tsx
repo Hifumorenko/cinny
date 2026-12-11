@@ -10,6 +10,7 @@ Please see LICENSE file in root of repository for full details.
 import FocusTrap from 'focus-trap-react';
 import React from 'react';
 import { config, Menu, MenuItem, Text } from 'folds';
+import { useRoomMembersAPI } from '../hooks/useRoomMembers';
 import { stopPropagation } from '../utils/keyboard';
 import { useMemberSortMenu } from '../hooks/useMemberSort';
 
@@ -19,7 +20,7 @@ type MemberSortMenuProps = {
   onSelect: (index: number) => void;
 };
 export function MemberSortMenu({ selected, onSelect, requestClose }: MemberSortMenuProps) {
-  const memberSortMenu = useMemberSortMenu();
+  const memberSortMenu = useMemberSortMenu(useRoomMembersAPI().getName);
 
   return (
     <FocusTrap

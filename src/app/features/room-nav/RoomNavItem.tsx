@@ -28,6 +28,10 @@ import {
 import { useFocusWithin, useHover } from 'react-aria';
 import FocusTrap from 'focus-trap-react';
 import { useAtom, useAtomValue } from 'jotai';
+import { useObservableValue } from '../../hooks/useObservableValue';
+import { useUserPresence } from '../../hooks/useUserPresence';
+import { AvatarPresence, PresenceBadge } from '../../components/presence';
+import { CategorySwitcher } from './CategorySwitcher';
 import { NavItem, NavItemContent, NavItemOptions, NavLink } from '../../components/nav';
 import { UnreadBadge, UnreadBadgeCenter } from '../../components/unread-badge';
 import { RoomAvatar, RoomIcon } from '../../components/room-avatar';
@@ -73,9 +77,10 @@ type RoomNavItemMenuProps = {
   notificationMode?: RoomNotificationMode;
   notifications?: TotalNotifications;
   unread?: boolean;
+  categorizable?: boolean;
 };
 const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
-  ({ roomId, requestClose, notificationMode, notifications, unread }, ref) => {
+  ({ roomId, requestClose, notificationMode, notifications, unread, categorizable }, ref) => {
     const ct = useClient();
     const { userId } = ct.session;
     const powerLevelState = usePowerLevelsState(roomId);
@@ -156,6 +161,23 @@ const RoomNavItemMenu = forwardRef<HTMLDivElement, RoomNavItemMenuProps>(
               </MenuItem>
             )}
           </RoomNotificationModeSwitcher>
+          {categorizable && (
+            <CategorySwitcher roomId={roomId}>
+              {(handleOpen, opened) => (
+                <MenuItem
+                  size="300"
+                  after={<Icon size="100" src={Icons.Category} />}
+                  radii="300"
+                  aria-pressed={opened}
+                  onClick={handleOpen}
+                >
+                  <Text style={{ flexGrow: 1 }} as="span" size="T300" truncate>
+                    Move to Category
+                  </Text>
+                </MenuItem>
+              )}
+            </CategorySwitcher>
+          )}
         </Box>
         <Line variant="Surface" size="300" />
         <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
@@ -257,6 +279,8 @@ type RoomNavItemProps = {
   showAvatar?: boolean;
   notifications?: TotalNotifications;
   unread?: boolean;
+  direct?: boolean;
+  categorizable?: boolean;
 };
 export function RoomNavItem({
   roomId,
@@ -269,6 +293,8 @@ export function RoomNavItem({
   joinRule,
   notifications,
   unread,
+  categorizable,
+  direct,
 }: RoomNavItemProps) {
   const ct = useClient();
   const { baseUrl, userId } = ct.session;
@@ -277,6 +303,9 @@ export function RoomNavItem({
   const { hoverProps } = useHover({ onHoverChange: setHover });
   const { focusWithinProps } = useFocusWithin({ onFocusWithinChange: setHover });
   const [menuAnchor, setMenuAnchor] = useState<RectCords>();
+  const directRoomToUser = useObservableValue(ct.directRoomToUser);
+  const directUserId = directRoomToUser.get(roomId);
+  const presence = useUserPresence(directUserId ?? '');
   const typingMember = useRoomTypingMember(roomId).filter((uId) => uId !== userId);
 
   const handleContextMenu: MouseEventHandler<HTMLElement> = (evt) => {
@@ -348,36 +377,45 @@ export function RoomNavItem({
       >
         <NavItemContent>
           <Box as="span" grow="Yes" alignItems="Center" gap="200">
-            <Avatar size="200" radii="400">
-              {showAvatar ? (
-                <RoomAvatar
-                  roomId={roomId}
-                  src={
-                    avatarUrl &&
-                    mxcToHttp(baseUrl, avatarUrl, useAuthentication).thumbnail({
-                      width: 96,
-                      height: 96,
-                    })
-                  }
-                  alt={roomName}
-                  renderFallback={() => (
-                    <Text as="span" size="H6">
-                      {nameInitials(roomName)}
-                    </Text>
-                  )}
-                />
-              ) : (
-                <RoomIcon
-                  style={{
-                    opacity: unreadOrNotification ? config.opacity.P500 : config.opacity.P300,
-                  }}
-                  filled={selected}
-                  size="100"
-                  joinRule={joinRule}
-                  roomType={ct.roomToType.read.get(roomId)}
-                />
-              )}
-            </Avatar>
+            <AvatarPresence
+              variant="Background"
+              badge={
+                direct && directUserId && presence ? (
+                  <PresenceBadge size="200" presence={presence.presence} status={presence.status} />
+                ) : null
+              }
+            >
+              <Avatar size="200" radii="400">
+                {showAvatar ? (
+                  <RoomAvatar
+                    roomId={roomId}
+                    src={
+                      avatarUrl &&
+                      mxcToHttp(baseUrl, avatarUrl, useAuthentication).thumbnail({
+                        width: 96,
+                        height: 96,
+                      })
+                    }
+                    alt={roomName}
+                    renderFallback={() => (
+                      <Text as="span" size="H6">
+                        {nameInitials(roomName)}
+                      </Text>
+                    )}
+                  />
+                ) : (
+                  <RoomIcon
+                    style={{
+                      opacity: unreadOrNotification ? config.opacity.P500 : config.opacity.P300,
+                    }}
+                    filled={selected}
+                    size="100"
+                    joinRule={joinRule}
+                    roomType={ct.roomToType.read.get(roomId)}
+                  />
+                )}
+              </Avatar>
+            </AvatarPresence>
             <Box as="span" grow="Yes">
               <Text
                 priority={unreadOrNotification ? '500' : '300'}
@@ -445,6 +483,7 @@ export function RoomNavItem({
                 }}
               >
                 <RoomNavItemMenu
+                  categorizable={categorizable}
                   roomId={roomId}
                   requestClose={() => setMenuAnchor(undefined)}
                   notificationMode={notificationMode}

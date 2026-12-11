@@ -11,6 +11,7 @@ import { Box, Button, config, Icon, Icons, Text } from 'folds';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ObjectReader } from 'neurone/lib/utils';
+import { PresenceStatusText } from '../presence/Presence';
 import {
   UserHero,
   UserHeroAvatar,
@@ -145,6 +146,7 @@ export function UserRoomProfile({ userId }: UserRoomProfileProps) {
                   />
                 )}
               </Box>
+              <PresenceStatusText status={presence?.status} />
               {profile?.biography ? <UserHeroBiography bio={profile.biography} /> : null}
               {profile?.timezone && <UserTimezone timezone={profile.timezone} />}
               <Box alignItems="Center" gap="200" wrap="Wrap">

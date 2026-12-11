@@ -8,6 +8,37 @@ Please see LICENSE file in root of repository for full details.
 */
 
 import { useEffect, useState } from 'react';
+import { getSystemNotificationPermission } from '../utils/systemNotifications';
+
+export function useNotificationPermission(): PermissionState {
+  const [permission, setPermission] = useState<PermissionState>('prompt');
+
+  useEffect(() => {
+    let disposed = false;
+    let revision = 0;
+    const refresh = () => {
+      revision += 1;
+      const requestRevision = revision;
+      getSystemNotificationPermission()
+        .then((state) => {
+          if (!disposed && requestRevision === revision) setPermission(state);
+        })
+        .catch(() => {
+          if (!disposed && requestRevision === revision) setPermission('denied');
+        });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('notification-permission-change', refresh);
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('notification-permission-change', refresh);
+    };
+  }, []);
+
+  return permission;
+}
 
 export const getNotificationState = (): PermissionState => {
   if ('Notification' in window) {

@@ -9,6 +9,12 @@ Please see LICENSE file in root of repository for full details.
 
 /* eslint-disable jsx-a11y/media-has-caption */
 import React, { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import {
+  register as registerGlobalShortcut,
+  unregister as unregisterGlobalShortcut,
+} from '@tauri-apps/plugin-global-shortcut';
+import { listen } from '@tauri-apps/api/event';
 import { useAtomValue, useSetAtom } from 'jotai';
 import FocusTrap from 'focus-trap-react';
 import {
@@ -30,6 +36,10 @@ import { putSend } from 'neurone/lib/api/matrix/client/v3/rooms';
 import { roomTimeline } from 'neurone/lib/utils/sync/v3/join';
 import { ClientEventWithoutRoomId } from 'neurone/lib/api/types';
 import { ObjectReader } from 'neurone/lib/utils';
+import { createShortcutBindings } from '../utils/shortcutBindings';
+import { isNonCharacterKey, mouseButtonCode } from '../utils/keyboard';
+import { useSetting } from '../state/hooks/settings';
+import { CallControl } from '../plugins/call/CallControl';
 import {
   CallEmbedContextProvider,
   CallEmbedRefContextProvider,
@@ -418,6 +428,216 @@ function CallUtils({ embed }: { embed: CallEmbed }) {
   return null;
 }
 
+let pushToTalkAudioContext: AudioContext | undefined;
+
+function playPushToTalkCue(active: boolean) {
+  const AudioContextClass = window.AudioContext;
+  if (!AudioContextClass) return;
+
+  const audioContext = pushToTalkAudioContext ?? new AudioContextClass();
+  pushToTalkAudioContext = audioContext;
+  if (audioContext.state === 'suspended') audioContext.resume().catch(() => undefined);
+
+  const startAt = audioContext.currentTime;
+  const frequencies = active ? [440, 660] : [440, 330];
+  frequencies.forEach((frequency, index) => {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    const noteStart = startAt + index * 0.055;
+    const noteEnd = noteStart + 0.075;
+
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(frequency, noteStart);
+    gain.gain.setValueAtTime(0, noteStart);
+    gain.gain.linearRampToValueAtTime(0.08, noteStart + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, noteEnd);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(noteStart);
+    oscillator.stop(noteEnd);
+  });
+}
+
+// Bound keys/mouse buttons must be captured app-wide, not just while a call is
+// joined - otherwise e.g. a mouse button bound to push-to-talk still triggers
+// the browser/webview's native "navigate back" action whenever no call is active.
+function browserCodeToGlobalShortcut(code: string): string | undefined {
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+
+  return {
+    ArrowUp: 'Up',
+    ArrowDown: 'Down',
+    ArrowLeft: 'Left',
+    ArrowRight: 'Right',
+    Backspace: 'Backspace',
+    Enter: 'Enter',
+    Escape: 'Escape',
+    Space: 'Space',
+    Tab: 'Tab',
+  }[code];
+}
+
+function isDesktopApp(): boolean {
+  if (isTauri()) return true;
+
+  // Release assets are deliberately served by tauri-plugin-localhost and the
+  // main webview is therefore classified as an external URL. Tauri's injected
+  // `isTauri` marker is not reliable for that webview, although IPC is enabled
+  // for this exact origin in the desktop capability.
+  return (
+    window.location.protocol === 'http:' &&
+    window.location.hostname === 'localhost' &&
+    window.location.port === '44548'
+  );
+}
+
+const bindGlobalShortcut = createShortcutBindings(
+  registerGlobalShortcut,
+  unregisterGlobalShortcut,
+  console.error
+);
+
+function usePushToTalk(control: CallControl | undefined) {
+  const screenSize = useScreenSizeContext();
+  const [pushToTalk] = useSetting('pushToTalk');
+  const [pushToTalkKeys] = useSetting('pushToTalkKeys');
+  const effectivePushToTalk = screenSize !== ScreenSize.Mobile && pushToTalk;
+  const desktop = isDesktopApp();
+
+  const pressedBindsRef = useRef<Set<string>>(new Set());
+  const controlRef = useRef(control);
+  controlRef.current = control;
+
+  useEffect(() => {
+    controlRef.current?.setPushToTalk(effectivePushToTalk);
+  }, [control, effectivePushToTalk]);
+
+  useEffect(() => {
+    if (!effectivePushToTalk || pushToTalkKeys.length === 0) return undefined;
+
+    const isTyping = (evt: KeyboardEvent) => {
+      if (isNonCharacterKey(evt.code)) return false;
+      const activeEl = document.activeElement;
+      return activeEl
+        ? activeEl.nodeName.toLowerCase() === 'input' ||
+            activeEl.nodeName.toLowerCase() === 'textarea' ||
+            activeEl.getAttribute('contenteditable') === 'true'
+        : false;
+    };
+
+    const setBindPressed = (code: string, pressed: boolean) => {
+      const wasPressed = pressedBindsRef.current.size > 0;
+      if (pressed) pressedBindsRef.current.add(code);
+      else pressedBindsRef.current.delete(code);
+      const isPressed = pressedBindsRef.current.size > 0;
+      const currentControl = controlRef.current;
+      currentControl?.setPushToTalkKeyPressed(isPressed);
+      if (currentControl?.microphone && wasPressed !== isPressed) {
+        playPushToTalkCue(isPressed);
+      }
+    };
+
+    const releaseAll = () => {
+      if (pressedBindsRef.current.size === 0) return;
+      pressedBindsRef.current.clear();
+      const currentControl = controlRef.current;
+      currentControl?.setPushToTalkKeyPressed(false);
+      if (currentControl?.microphone) playPushToTalkCue(false);
+    };
+
+    const handleKeyDown = (evt: KeyboardEvent) => {
+      if (!pushToTalkKeys.includes(evt.code) || isTyping(evt)) return;
+      evt.preventDefault();
+      setBindPressed(evt.code, true);
+    };
+
+    const handleKeyUp = (evt: KeyboardEvent) => {
+      if (!pushToTalkKeys.includes(evt.code)) return;
+      evt.preventDefault();
+      setBindPressed(evt.code, false);
+    };
+
+    // Bound mouse buttons must always be suppressed, including the "back"/
+    // "forward" side buttons (button 3/4), which the webview otherwise
+    // handles as page navigation before any other JS sees the click.
+    const handleMouseDown = (evt: MouseEvent) => {
+      const code = mouseButtonCode(evt.button);
+      if (!pushToTalkKeys.includes(code)) return;
+      evt.preventDefault();
+      setBindPressed(code, true);
+    };
+
+    const handleMouseUp = (evt: MouseEvent) => {
+      const code = mouseButtonCode(evt.button);
+      if (!pushToTalkKeys.includes(code)) return;
+      evt.preventDefault();
+      setBindPressed(code, false);
+    };
+
+    const handleAuxClick = (evt: MouseEvent) => {
+      const code = mouseButtonCode(evt.button);
+      if (!pushToTalkKeys.includes(code)) return;
+      evt.preventDefault();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden && !desktop) releaseAll();
+    };
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const releaseShortcuts: Array<() => void> = [];
+    if (desktop) {
+      listen<{ code: string; pressed: boolean }>('push-to-talk-input', ({ payload }) => {
+        if (!pushToTalkKeys.includes(payload.code)) return;
+        setBindPressed(payload.code, payload.pressed);
+      }).then((remove) => {
+        if (disposed) remove();
+        else unlisten = remove;
+      });
+      invoke('set_push_to_talk_binds', { binds: pushToTalkKeys }).catch(() => undefined);
+
+      // Use the operating system's registered-hotkey path for keyboard binds.
+      // Unlike WebView keyboard events, these continue to deliver both press and
+      // release events when a packaged application's window is not focused.
+      pushToTalkKeys.forEach((code) => {
+        const shortcut = browserCodeToGlobalShortcut(code);
+        if (!shortcut) return;
+        releaseShortcuts.push(
+          bindGlobalShortcut(shortcut, (event) => {
+            setBindPressed(code, event.state === 'Pressed');
+          })
+        );
+      });
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handleKeyUp, true);
+    window.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('mouseup', handleMouseUp, true);
+    window.addEventListener('auxclick', handleAuxClick, true);
+    if (!desktop) window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keyup', handleKeyUp, true);
+      window.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('mouseup', handleMouseUp, true);
+      window.removeEventListener('auxclick', handleAuxClick, true);
+      disposed = true;
+      unlisten?.();
+      releaseShortcuts.forEach((release) => release());
+      if (desktop) invoke('set_push_to_talk_binds', { binds: [] }).catch(() => undefined);
+      else window.removeEventListener('blur', releaseAll);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      releaseAll();
+    };
+  }, [desktop, effectivePushToTalk, pushToTalkKeys]);
+}
+
 type CallEmbedProviderProps = {
   children?: ReactNode;
 };
@@ -433,6 +653,8 @@ export function CallEmbedProvider({ children }: CallEmbedProviderProps) {
   const chatOnlyView = chat && screenSize !== ScreenSize.Desktop;
 
   const callVisible = callEmbed && selectedRoom === callEmbed.roomId && joined && !chatOnlyView;
+
+  usePushToTalk(callEmbed?.control);
 
   return (
     <CallEmbedContextProvider value={callEmbed}>

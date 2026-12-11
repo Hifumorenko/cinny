@@ -7,9 +7,9 @@ https://cinny.in
 Please see LICENSE file in root of repository for full details.
 */
 
+import { Input, Box, Chip, Icon, IconButton, Icons, Text, color, config, toRem } from 'folds';
 import React, { ReactNode, useEffect } from 'react';
 import { printMatrixError } from 'neurone/lib/matrix-request';
-import { Box, Chip, Icon, IconButton, Icons, Text, color, config, toRem } from 'folds';
 import { UploadCard, UploadCardError, UploadCardProgress } from './UploadCard';
 import { UploadStatus, UploadSuccess, useBindUploadAtom } from '../../state/upload';
 import { UploadContent } from '../../utils/matrix';
@@ -37,7 +37,7 @@ function PreviewImage({ fileItem }: PreviewImageProps) {
         height: toRem(152),
         filter: metadata.markedAsSpoiler ? 'blur(44px)' : undefined,
       }}
-      alt={originalFile.name}
+      alt={originalFile instanceof File ? originalFile.name : 'file'}
       src={fileUrl}
     />
   );
@@ -181,6 +181,16 @@ export function UploadCardRenderer({
       bottom={
         <>
           {fileItem.originalFile.type.startsWith('image') && (
+            <Input
+              aria-label="Image caption"
+              placeholder="Add a caption..."
+              value={metadata.caption ?? ''}
+              onChange={(event) =>
+                setMetadata(fileItem, { ...metadata, caption: event.currentTarget.value })
+              }
+            />
+          )}
+          {fileItem.originalFile.type.startsWith('image') && (
             <MediaPreview fileItem={fileItem} onSpoiler={handleSpoiler}>
               <PreviewImage fileItem={fileItem} />
             </MediaPreview>
@@ -218,7 +228,7 @@ export function UploadCardRenderer({
       }
     >
       <Text size="H6" truncate>
-        {file.name}
+        {file instanceof File ? file.name : 'file'}
       </Text>
       {upload.status === UploadStatus.Success && (
         <Icon style={{ color: color.Success.Main }} src={Icons.Check} size="100" />

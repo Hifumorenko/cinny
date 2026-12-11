@@ -59,6 +59,7 @@ import { useComposingCheck } from '../../../hooks/useComposingCheck';
 import { useSendEditedMessage } from '../hooks/useSendEditedMessage';
 import { useObservableValueOptionally } from '../../../hooks/useObservableValue';
 import { rContent } from '../../../../client/reader';
+import { getImageCaption } from '../../../utils/imageCaption';
 import {
   EventSenderError,
   EventSenderPending,
@@ -150,7 +151,10 @@ export const MessageEditor = as<'div', MessageEditorProps>(
     const initialEditorValue = useMemo(() => {
       const prevContent = rContent.newContent(contentEvent.content) ?? contentEvent.content;
       const customHtml = rContent.formattedBody(prevContent);
-      const body = rContent.body(prevContent);
+      const body =
+        rContent.msgtype(prevContent) === 'm.image'
+          ? getImageCaption(prevContent)
+          : rContent.body(prevContent);
 
       const initialValue =
         typeof customHtml === 'string'

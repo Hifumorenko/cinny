@@ -73,12 +73,14 @@ export const ImagePackContent = as<'div', ImagePackContentProps>(
       useCallback(
         (pickedFiles: File[]) => {
           const uniqueFiles = pickedFiles.map((file) => {
-            const fileName = replaceSpaceWithDash(file.name);
+            const fileName = replaceSpaceWithDash(file instanceof File ? file.name : 'file');
             if (hasImageWithShortcode(fileName)) {
               const uniqueName = suffixRename(fileName, hasImageWithShortcode);
               return renameFile(file, uniqueName);
             }
-            return fileName !== file.name ? renameFile(file, fileName) : file;
+            return fileName !== (file instanceof File ? file.name : 'file')
+              ? renameFile(file, fileName)
+              : file;
           });
 
           setFiles((f) => [...f, ...uniqueFiles]);
@@ -131,7 +133,7 @@ export const ImagePackContent = as<'div', ImagePackContentProps>(
           info: getImageInfo(imgEl, data.file),
         };
         const image = PackImageReader.fromPackImage(
-          getFileNameWithoutExt(data.file.name),
+          getFileNameWithoutExt(data.file instanceof File ? data.file.name : 'file'),
           packImage
         );
         if (!image) return;
@@ -370,7 +372,7 @@ export const ImagePackContent = as<'div', ImagePackContentProps>(
             )}
             {files.map((file) => (
               <SequenceCard
-                key={file.name}
+                key={file instanceof File ? file.name : 'file'}
                 style={{ padding: config.space.S300 }}
                 variant="SurfaceVariant"
                 direction="Column"

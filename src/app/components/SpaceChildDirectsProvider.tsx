@@ -9,7 +9,7 @@ Please see LICENSE file in root of repository for full details.
 
 import { ReactNode } from 'react';
 import { RoomToParents } from '../../types/matrix/room';
-import { useMatrixClient } from '../hooks/useMatrixClient';
+import { useClient } from '../hooks/useClient';
 import { allRoomsAtom } from '../state/room-list/roomList';
 import { useChildDirectScopeFactory, useSpaceChildren } from '../state/hooks/roomList';
 
@@ -25,7 +25,7 @@ export function SpaceChildDirectsProvider({
   mDirects,
   children,
 }: SpaceChildDirectsProviderProps) {
-  const mx = useMatrixClient();
+  const mx = useClient();
 
   const childDirects = useSpaceChildren(
     allRoomsAtom,
