@@ -55,6 +55,9 @@ import { useAlive } from '../../../hooks/useAlive';
 import { useKeyDown } from '../../../hooks/useKeyDown';
 import { useRoomNavigate } from '../../../hooks/useRoomNavigate';
 
+// Keep in sync with the rootMargin used by useAtBottomToggle.
+const AT_BOTTOM_THRESHOLD_PX = 100;
+
 const TimelineViewContext = createContext<TimelineView | null>(null);
 export const TimelineViewProvider = TimelineViewContext.Provider;
 
@@ -201,6 +204,46 @@ export const useTimelineContainerResizeStickBottom = (
   atBottomObservable: ObservableValue<boolean>,
   enable = true
 ) => {
+  // Tracks whether the viewport was pinned to the bottom BEFORE the latest
+  // layout change. atBottomObservable alone is not reliable here: content
+  // growth (e.g. an attachment finishing loading) moves the bottom sentinel
+  // out of view and makes the IntersectionObserver report false while the
+  // ResizeObserver is handling that same growth.
+  const isPinnedRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+
+  useEffect(() => {
+    const scrollElement = getScrollElement();
+    if (!scrollElement) return undefined;
+
+    const getDistanceToBottom = () =>
+      scrollElement.scrollHeight - scrollElement.scrollTop - scrollElement.clientHeight;
+
+    lastScrollTopRef.current = scrollElement.scrollTop;
+    isPinnedRef.current = getDistanceToBottom() <= AT_BOTTOM_THRESHOLD_PX;
+
+    const handleScroll = () => {
+      const distanceToBottom = getDistanceToBottom();
+
+      if (distanceToBottom <= AT_BOTTOM_THRESHOLD_PX) {
+        isPinnedRef.current = true;
+      } else if (scrollElement.scrollTop < lastScrollTopRef.current) {
+        // Only clear the pin when the viewport actually moved up (the user
+        // scrolled up). Growth-driven and programmatic scrolls must not clear
+        // it, otherwise a large attachment load can lose the pin mid-growth.
+        isPinnedRef.current = false;
+      }
+
+      lastScrollTopRef.current = scrollElement.scrollTop;
+    };
+
+    scrollElement.addEventListener('scroll', handleScroll, { passive: true });
+
+    return () => {
+      scrollElement.removeEventListener('scroll', handleScroll);
+    };
+  }, [getScrollElement]);
+
   useResizeObserver(
     useMemo(() => {
       let mounted = false;
@@ -216,14 +259,16 @@ export const useTimelineContainerResizeStickBottom = (
         const containerEntry = getResizeObserverEntry(containerEl, entries);
         if (!containerEntry || !scrollElement) return;
 
-        if (
-          atBottomObservable.read &&
-          !scrollElement.hasAttribute('data-media-gallery-navigating')
-        ) {
+        // Use the observable as a fast path, but fall back to the measured
+        // pre-growth pin state so content growth cannot defeat the check.
+        const shouldStickToBottom = atBottomObservable.read || isPinnedRef.current;
+
+        if (shouldStickToBottom && !scrollElement.hasAttribute('data-media-gallery-navigating')) {
           const batchChange = timeline.batch.read.change;
           const liveEnd = timeline.batch.read.next.end;
           const messageArrived = liveEnd && batchChange.type === 'Grow' && batchChange.dir === 'f';
           scrollToBottom(scrollElement, messageArrived ? 'smooth' : 'instant');
+          isPinnedRef.current = true;
         }
       };
     }, [timeline, getContainerElement, getScrollElement, atBottomObservable]),
@@ -331,11 +376,17 @@ export const useAtBottomToggle = (
   );
 
   const debounceSetAtBottomLazy = useDebounce(
-    useCallback((entry: IntersectionObserverEntry) => {
-      if (!entry.isIntersecting) {
-        setAtBottomLazy(false);
-      }
-    }, []),
+    useCallback(
+      (entry: IntersectionObserverEntry) => {
+        // Re-check the live observable when the timer fires. If the timeline has
+        // already been re-pinned to the bottom (e.g. after an attachment grew),
+        // the old "not intersecting" entry must not clear the lazy state.
+        if (!entry.isIntersecting && !atBottomObservable.read) {
+          setAtBottomLazy(false);
+        }
+      },
+      [atBottomObservable]
+    ),
     { wait: 1000 }
   );
   useIntersectionObserver(
