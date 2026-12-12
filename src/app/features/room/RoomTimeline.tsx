@@ -220,21 +220,21 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
     atLiveEnd
   );
 
-  const { markerTs, markerTsRef } = useUnreadMarker(atBottomLazy, focused, readReceipt?.ts);
+  const { markerTs } = useUnreadMarker(readReceipt?.ts);
 
   const markAsRead = useMarkAsRead(roomId);
 
   const { observeNewDivider, newDividerVisible } = useNewDividerVisiblity(getScrollElement);
-  const lastDividerVisibleTs = useRef<number>();
-  if (newDividerVisible) {
-    lastDividerVisibleTs.current = markerTs;
-  }
 
-  const autoMarkAsRead = useAutoMarkAsRead(
+  const autoMarkAsRead = useAutoMarkAsRead(atBottomObservable, focused, markAsRead);
+
+  const bottomKnownRef = useRef(false);
+  useObservableValueListener(
     atBottomObservable,
-    markerTsRef,
-    lastDividerVisibleTs,
-    markAsRead
+    useCallback(() => {
+      bottomKnownRef.current = true;
+      autoMarkAsRead();
+    }, [autoMarkAsRead])
   );
 
   useMessageArrive(
@@ -244,7 +244,12 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
     }, [autoMarkAsRead])
   );
 
-  useObservableValueListener(atBottomObservable, autoMarkAsRead);
+  const firstSync = useObservableValue(ct.firstSync);
+  useEffect(() => {
+    if (firstSync || !focused || !bottomKnownRef.current) return undefined;
+    const timer = window.setTimeout(autoMarkAsRead, 100);
+    return () => window.clearTimeout(timer);
+  }, [firstSync, focused, autoMarkAsRead]);
 
   useTimelineContainerResizeStickBottom(
     timeline,

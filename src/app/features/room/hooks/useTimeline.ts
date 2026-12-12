@@ -339,30 +339,9 @@ export const useUpArrowEdit = (editor: Editor, setEditId: (eventId: string) => v
   );
 };
 
-export const useUnreadMarker = (
-  atBottomLazy: boolean,
-  focused: boolean,
-  readReceiptTs?: number
-) => {
-  const markerTsRef = useRef<number | undefined>(readReceiptTs);
-
-  // receive initial read receipt ts
-  if (markerTsRef.current === undefined && readReceiptTs !== undefined) {
-    markerTsRef.current = readReceiptTs;
-  }
-
-  // Attention lost: move markerTs to latest readReceiptTs
-  if (!focused) {
-    markerTsRef.current = readReceiptTs;
-  }
-
-  // Not Reading Live: move markerTs to latest readReceiptTs
-  if (!atBottomLazy) {
-    markerTsRef.current = readReceiptTs;
-  }
-
-  return { markerTsRef, markerTs: markerTsRef.current };
-};
+export const useUnreadMarker = (readReceiptTs?: number) => ({
+  markerTs: readReceiptTs,
+});
 
 const AT_BOTTOM_KEY = randomStr();
 export const useAtBottomToggle = (
@@ -486,19 +465,17 @@ export const useNewDividerVisiblity = (getScrollElement: () => HTMLElement | nul
 
 export const useAutoMarkAsRead = (
   atBottomObservable: ObservableValue<boolean>,
-  markerTsRef: RefObject<number | undefined>,
-  lastDividerVisibleTs: RefObject<number | undefined>,
+  focused: boolean,
   markAsRead: () => void
 ) => {
   const alive = useAlive();
 
   const autoMarkAsRead = useCallback(() => {
     if (!alive()) return;
+    if (!focused) return;
     if (!atBottomObservable.read) return;
-    if (markerTsRef.current === lastDividerVisibleTs.current) {
-      markAsRead();
-    }
-  }, [atBottomObservable, markerTsRef, lastDividerVisibleTs, markAsRead, alive]);
+    markAsRead();
+  }, [atBottomObservable, focused, markAsRead, alive]);
 
   return autoMarkAsRead;
 };
