@@ -211,6 +211,21 @@ export const useTimelineContainerResizeStickBottom = (
   // ResizeObserver is handling that same growth.
   const isPinnedRef = useRef(true);
   const lastScrollTopRef = useRef(0);
+  // Batch size before the most recent change, so we can tell an initial sync
+  // (batch grew from empty => the room was just opened) apart from new messages
+  // arriving while the room is already being viewed. Reopened rooms reuse a
+  // cached timeline whose batch is already populated, so seed the current size
+  // from it rather than assuming an empty batch.
+  const batchSizeRef = useRef(timeline.batch.read.size);
+  const sizeBeforeChangeRef = useRef(0);
+
+  useObservableValueListener(
+    timeline.batch,
+    useCallback((batch) => {
+      sizeBeforeChangeRef.current = batchSizeRef.current;
+      batchSizeRef.current = batch.size;
+    }, [])
+  );
 
   useEffect(() => {
     const scrollElement = getScrollElement();
@@ -266,7 +281,14 @@ export const useTimelineContainerResizeStickBottom = (
         if (shouldStickToBottom && !scrollElement.hasAttribute('data-media-gallery-navigating')) {
           const batchChange = timeline.batch.read.change;
           const liveEnd = timeline.batch.read.next.end;
-          const messageArrived = liveEnd && batchChange.type === 'Grow' && batchChange.dir === 'f';
+          // Smooth only for messages that arrive while the room is already
+          // open (batch grew from a non-empty size). The initial sync that
+          // populates the batch on room open snaps to the bottom instantly.
+          const messageArrived =
+            sizeBeforeChangeRef.current > 0 &&
+            liveEnd &&
+            batchChange.type === 'Grow' &&
+            batchChange.dir === 'f';
           scrollToBottom(scrollElement, messageArrived ? 'smooth' : 'instant');
           isPinnedRef.current = true;
         }
