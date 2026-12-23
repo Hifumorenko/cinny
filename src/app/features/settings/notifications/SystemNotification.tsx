@@ -21,6 +21,7 @@ import { useNotificationPermission } from '../../../hooks/usePermission';
 import { SequenceCard } from '../../../components/sequence-card';
 import { SequenceCardStyle } from '../styles.css';
 import { SettingTile } from '../../../components/setting-tile';
+import { useClientConfig } from '../../../hooks/useClientConfig';
 import { useSetting } from '../../../state/hooks/settings';
 import { useEmailNotifications } from '../../../hooks/useEmailNotifications';
 import { AsyncStatus, useAsyncCallback } from '../../../hooks/useAsyncCallback';
@@ -108,6 +109,9 @@ function EmailNotification() {
 }
 
 export function SystemNotification() {
+  const { features } = useClientConfig();
+  const showEmailNotification = features?.emailNotifications !== false;
+
   const notifPermission = useNotificationPermission();
   const [showNotifications] = useSetting('showNotifications');
   const [testState, sendTest] = useAsyncCallback(
@@ -193,14 +197,16 @@ export function SystemNotification() {
           )}
         </SettingTile>
       </SequenceCard>
-      <SequenceCard
-        className={SequenceCardStyle}
-        variant="SurfaceVariant"
-        direction="Column"
-        gap="400"
-      >
-        <EmailNotification />
-      </SequenceCard>
+      {showEmailNotification && (
+        <SequenceCard
+          className={SequenceCardStyle}
+          variant="SurfaceVariant"
+          direction="Column"
+          gap="400"
+        >
+          <EmailNotification />
+        </SequenceCard>
+      )}
     </Box>
   );
 }

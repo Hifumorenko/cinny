@@ -61,6 +61,7 @@ import {
   useFocusItem,
   useGetItemElement,
   useJumpHandlers,
+  useMarkAsReadOnRoomVisible,
   useMessageArrive,
   useMessageEditorOutOfViewFocus,
   useNewDividerVisiblity,
@@ -243,6 +244,8 @@ export function RoomTimeline({ eventId, roomInputRef, editor, timeline }: RoomTi
       setTimeout(autoMarkAsRead, 100);
     }, [autoMarkAsRead])
   );
+
+  useMarkAsReadOnRoomVisible(newDividerVisible, focused, autoMarkAsRead);
 
   const firstSync = useObservableValue(ct.firstSync);
   useEffect(() => {
