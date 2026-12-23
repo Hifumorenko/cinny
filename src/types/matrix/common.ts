@@ -14,6 +14,17 @@ export const MATRIX_SPOILER_PROPERTY_NAME = 'page.codeberg.everypizza.msc4193.sp
 export const MATRIX_SPOILER_REASON_PROPERTY_NAME =
   'page.codeberg.everypizza.msc4193.spoiler.reason';
 
+// The spoiler key must only appear when the media actually is a spoiler.
+// Clients following the final MSC4193 treat any occurrence of the key as a
+// spoiler regardless of its value, so sending `false` makes untouched media
+// appear spoilered in those clients (fluffychat#4191).
+export type MatrixSpoilerContent = {
+  [MATRIX_SPOILER_PROPERTY_NAME]?: boolean;
+};
+
+export const getMatrixSpoilerContent = (marked: boolean): MatrixSpoilerContent =>
+  marked ? { [MATRIX_SPOILER_PROPERTY_NAME]: true } : {};
+
 export enum MsgType {
   Text = 'm.text',
   Emote = 'm.emote',

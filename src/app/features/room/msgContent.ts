@@ -16,8 +16,8 @@ import {
   IThumbnailContent,
   IVideoContent,
   MATRIX_BLUR_HASH_PROPERTY_NAME,
-  MATRIX_SPOILER_PROPERTY_NAME,
   MsgType,
+  getMatrixSpoilerContent,
 } from '../../../types/matrix/common';
 import {
   getImageFileUrl,
@@ -76,7 +76,7 @@ export const getImageMsgContent = async (
     body:
       metadata.caption?.trim() ||
       (name ?? (originalFile instanceof File ? originalFile.name : 'file')),
-    [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
+    ...getMatrixSpoilerContent(metadata.markedAsSpoiler),
   };
   if (imgEl) {
     const blurHash = encodeBlurHash(imgEl, 512, scaleYDimension(imgEl.width, 512, imgEl.height));
@@ -112,7 +112,7 @@ export const getVideoMsgContent = async (
     msgtype: MsgType.Video,
     filename: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
     body: name ?? (originalFile instanceof File ? originalFile.name : 'file'),
-    [MATRIX_SPOILER_PROPERTY_NAME]: metadata.markedAsSpoiler,
+    ...getMatrixSpoilerContent(metadata.markedAsSpoiler),
   };
   if (videoEl) {
     const [thumbError, thumbContent] = await to(
